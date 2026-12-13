@@ -1071,6 +1071,10 @@ a.contact-list-value:hover { color: var(--accent); text-decoration: underline; }
 .readme-body:empty { display: none; }
 .readme-body:not(:empty) { margin-bottom: 24px; }
 .readme-body > :first-child { margin-top: 0; }
+/* GitHub wraps the README (div.md > article > div.markdown-heading > h1), so the first heading's own
+   margin would stack on the window padding. Specificity (0,3,2) beats the .markdown-heading rule below. */
+.readme-body article > :first-child,
+.readme-body article > .markdown-heading:first-child > :is(h1, h2, h3, h4, h5, h6) { margin-top: 0; }
 
 .readme-body h1,
 .readme-body h2,
