@@ -269,6 +269,7 @@ class MacOSInterface {
         // Already open: restore if minimized, then just focus it
         if (this.windows.has(appName)) {
             const existing = this.windows.get(appName);
+            this.cancelClose(existing);
             if (existing.classList.contains('minimized')) this.restoreWindow(appName);
             if (!auto) this.pushSentinel();
             this.focusWindow(appName);
@@ -725,10 +726,15 @@ class MacOSInterface {
     requestClose(appName, { restoreFocus = false } = {}) {
         const windowElement = this.windows.get(appName);
         if (!windowElement) return;
+        // One close at a time; reopening the app during the animation clears the flag (cancelClose)
+        if (windowElement.dataset.closing) return;
         const done = () => {
+            // Skip if the close was cancelled by a reopen, or this element is no longer the app's window
+            if (!windowElement.dataset.closing || this.windows.get(appName) !== windowElement) return;
             this.closeWindow(appName);
             if (restoreFocus) this.focusDockItem(appName);
         };
+        windowElement.dataset.closing = '1';
         if (this.motionOK()) {
             const closing = this.animate(windowElement, [WINDOW_SHOWN, WINDOW_HIDDEN], 180, easeToken('--ease-accel', 'cubic-bezier(0.4, 0, 1, 1)'));
             // No fill: hold the end state inline so the window doesn't flash back before removal.
@@ -738,6 +744,15 @@ class MacOSInterface {
         } else {
             done();
         }
+    }
+
+    // The app was reopened while its close animation was running: keep the window.
+    // Clear the flag first, so the animation's completion (cancel resolves it too) does nothing.
+    cancelClose(windowElement) {
+        if (!windowElement.dataset.closing) return;
+        delete windowElement.dataset.closing;
+        windowElement.style.opacity = '';
+        windowElement.getAnimations?.().forEach(animation => animation.cancel());
     }
 
     // keepSentinel: skip dropping the mobile Back sentinel (Back handler, Welcome buttons)
