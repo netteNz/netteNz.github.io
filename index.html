@@ -48,7 +48,6 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="preconnect" href="https://cdnjs.cloudflare.com">
     <link rel="dns-prefetch" href="https://www.googletagmanager.com">
     <link rel="stylesheet"
         href="https://fonts.googleapis.com/css2?family=Recursive:wght,CASL,MONO@300..800,0..1,0..1&display=swap">
@@ -61,8 +60,7 @@
         </style>
     </noscript>
 
-    <!-- Load order matters (defer keeps it): GSAP, data, terminal, window manager -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js" defer></script>
+    <!-- Load order matters (defer keeps it): DOMPurify, data, terminal, README viewer, window manager -->
     <!-- DOMPurify sanitizes third-party README HTML before readme-viewer.js inserts it -->
     <script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.0/dist/purify.min.js" integrity="sha384-DOUwTXbuiiQxlONuue5N42674XXDfjIJ/LTPtJMZ2ZV1Ir4NRQ3OnM/yM505YQAc" crossorigin="anonymous" defer></script>
     <script src="assets/js/projects-data.js?v=4" defer></script>

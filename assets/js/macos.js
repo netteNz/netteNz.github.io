@@ -1,5 +1,5 @@
 // Window manager for the nettenzOS desktop: windows, dock, menu bar, level meter.
-// Load order (all `defer`): gsap, dompurify -> projects-data.js -> terminal-engine.js -> readme-viewer.js -> macos.js.
+// Load order (all `defer`): dompurify -> projects-data.js -> terminal-engine.js -> readme-viewer.js -> macos.js.
 
 const MOBILE_QUERY = '(max-width: 768px)';
 
@@ -18,6 +18,14 @@ const MIN_WINDOW = [360, 220];
 const MENU_H = 32;
 const DOCK_SPACE = 88; // matches positionWindow / maximize: keep windows clear of the dock
 const SVG_NS = 'http://www.w3.org/2000/svg';
+
+// Window motion (Web Animations API). Easings read the --ease-* tokens in main.css.
+const WINDOW_HIDDEN = { opacity: 0, transform: 'translateY(12px) scale(0.96)' };
+const WINDOW_SHOWN = { opacity: 1, transform: 'none' };
+function easeToken(name, fallback) {
+    const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return value || fallback;
+}
 const RESIZE_EDGES = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
 
 // Messages for ReadmeViewer failure reasons. Each ends by pointing at the fallback below it.
@@ -81,6 +89,8 @@ class MacOSInterface {
                     || renderer.includes('llvmpipe')
                     || renderer.includes('virtualbox');
             }
+            // Probe done: release the context instead of waiting for GC
+            gl.getExtension('WEBGL_lose_context')?.loseContext();
         }
 
         // Also check for reduced motion preference
@@ -103,8 +113,12 @@ class MacOSInterface {
     }
 
     init() {
+        // The clock shows minutes: tick on each minute boundary instead of every second
         this.updateTime();
-        setInterval(() => this.updateTime(), 1000);
+        setTimeout(() => {
+            this.updateTime();
+            setInterval(() => this.updateTime(), 60000);
+        }, 60000 - (Date.now() % 60000) + 50);
         this.setupEventListeners();
         this.meterRest = 3;
         this.meterLevel = this.meterRest;
@@ -142,6 +156,22 @@ class MacOSInterface {
     motionOK() {
         return !window.matchMedia('(prefers-reduced-motion: reduce)').matches
             && !document.documentElement.classList.contains('software-rendering');
+    }
+
+    // Runs keyframes with no fill, so nothing to clear afterwards. Resolves on finish or cancel
+    // (and at once when WAAPI is missing), so callers waiting on it can never get stuck.
+    animate(el, keyframes, duration, easing) {
+        return new Promise(resolve => {
+            let animation;
+            try {
+                animation = el.animate(keyframes, { duration, easing });
+            } catch {
+                resolve(null);
+                return;
+            }
+            animation.onfinish = () => resolve(animation);
+            animation.oncancel = () => resolve(animation);
+        });
     }
 
     // ---- Level meter (signature element) ----
@@ -260,10 +290,8 @@ class MacOSInterface {
 
         document.getElementById('windows-container').appendChild(windowElement);
 
-        if (typeof gsap !== 'undefined' && this.motionOK()) {
-            gsap.fromTo(windowElement,
-                { scale: 0.96, opacity: 0, y: 12 },
-                { scale: 1, opacity: 1, y: 0, duration: 0.25, ease: 'power2.out', clearProps: 'transform,opacity' });
+        if (this.motionOK()) {
+            this.animate(windowElement, [WINDOW_HIDDEN, WINDOW_SHOWN], 250, easeToken('--ease-decel', 'cubic-bezier(0, 0, 0.2, 1)'));
         }
 
         this.setupWindowEvents(windowElement, appName);
@@ -701,8 +729,12 @@ class MacOSInterface {
             this.closeWindow(appName);
             if (restoreFocus) this.focusDockItem(appName);
         };
-        if (typeof gsap !== 'undefined' && this.motionOK()) {
-            gsap.to(windowElement, { scale: 0.96, opacity: 0, y: 12, duration: 0.18, ease: 'power2.in', onComplete: done });
+        if (this.motionOK()) {
+            const closing = this.animate(windowElement, [WINDOW_SHOWN, WINDOW_HIDDEN], 180, easeToken('--ease-accel', 'cubic-bezier(0.4, 0, 1, 1)'));
+            // No fill: hold the end state inline so the window doesn't flash back before removal.
+            // The running animation overrides this until it ends.
+            windowElement.style.opacity = '0';
+            closing.then(done);
         } else {
             done();
         }
@@ -736,8 +768,8 @@ class MacOSInterface {
         const windowElement = this.windows.get(appName);
         if (!windowElement) return;
         windowElement.classList.remove('minimized');
-        if (typeof gsap !== 'undefined' && this.motionOK()) {
-            gsap.fromTo(windowElement, { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.2, ease: 'power2.out', clearProps: 'transform,opacity' });
+        if (this.motionOK()) {
+            this.animate(windowElement, [WINDOW_HIDDEN, WINDOW_SHOWN], 200, easeToken('--ease-decel', 'cubic-bezier(0, 0, 0.2, 1)'));
         }
     }
 
@@ -746,7 +778,6 @@ class MacOSInterface {
         if (!windowElement || this.mobile.matches) return;
 
         const isMaximized = windowElement.classList.contains('maximized');
-        const duration = this.motionOK() ? 0.3 : 0;
         let target;
 
         if (!isMaximized) {
@@ -765,11 +796,17 @@ class MacOSInterface {
             target = { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` };
         }
 
+        // Start from what is on screen now (computed, so a running maximize is picked up mid-way)
+        const cs = getComputedStyle(windowElement);
+        const from = { left: cs.left, top: cs.top, width: cs.width, height: cs.height };
+
         windowElement.classList.toggle('maximized', !isMaximized);
-        if (typeof gsap !== 'undefined' && duration) {
-            gsap.to(windowElement, { ...target, duration, ease: 'power2.out' });
-        } else {
-            Object.assign(windowElement.style, target);
+        // Inline px stay the source of truth (resize handles, clampWindow and restore read them back),
+        // so set the end state first and only animate the visual path to it.
+        Object.assign(windowElement.style, target);
+        // A later animation overrides an earlier one, so a double click needs no cancel bookkeeping
+        if (this.motionOK()) {
+            this.animate(windowElement, [from, target], 300, easeToken('--ease-decel', 'cubic-bezier(0, 0, 0.2, 1)'));
         }
     }
 

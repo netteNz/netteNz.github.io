@@ -2,7 +2,7 @@
 
 **Project:** macOS-inspired portfolio: desktop shell, Work window, terminal emulator
 **Deployment:** GitHub Pages (`https://github.com/netteNz/netteNz.github.io`), no build step
-**Stack (index.html):** Vanilla HTML/CSS/JS, GSAP 3.12.5 (CDN), Recursive (Google Fonts), gtag
+**Stack (index.html):** Vanilla HTML/CSS/JS, DOMPurify (CDN), Recursive (Google Fonts), gtag. No animation library
 **Design:** dark minimal shell (GitHub Dark neutrals, mauve used sparingly) + a vibrant Catppuccin Mocha terminal. The segmented level meter is the signature element
 
 > PyScript, Prism, ScrollTrigger and the Tailwind CDN were removed from `index.html`.
@@ -22,7 +22,7 @@
 | `assets/js/macos.js` | Window manager, dock, menu clock, level meter, splash, Work window renderer |
 | `assets/css/main.css` | All tokens and component styles (no Tailwind) |
 
-Script load order is plain `defer`: `gsap`, `dompurify`, `projects-data.js`, `terminal-engine.js`, `readme-viewer.js`, then `macos.js`. There is no dependency polling.
+Script load order is plain `defer`: `dompurify`, `projects-data.js`, `terminal-engine.js`, `readme-viewer.js`, then `macos.js`. There is no dependency polling.
 
 ## Project data
 
@@ -90,7 +90,8 @@ window.PROJECTS = [{ slug, name, summary, stack: [], live?, repo?, readme: [/* b
 - **Splash:** about 1.4s (meter + boot log, exit at 1.1s, 0.3s fade). It is skipped on deep links (`?open=` or `?readme=`), under reduced motion, and once `sessionStorage.seenSplash` is set.
 - **Deep links and URL sync** (`// ---- URL and history ----`): `openFromUrl()` handles `?readme=<slug>` (validated by `openReadme`; an unknown slug leaves an empty desktop) and `?open=<app>`. `syncUrl()` runs from `focusWindow`, `focusTopWindow` and `openReadme` and calls `replaceState` only: `?readme=<slug>` for README (`this.readmeSlug`), `?open=work|about|terminal|contact`, bare path for Welcome or no window. Other query params are kept. Desktop history never grows; the canonical link stays the root.
 - **Mobile Back (≤768px):** at most one sentinel entry (`{ nz: 1 }`) while a window is visible. A user-initiated `openApp` pushes it if absent (load-time opens pass `{ auto: true }` and never push). `popstate` without `nz` closes the active sheet without animation and re-pushes if windows remain. Closing or minimizing the last visible window through the UI calls `history.back()` behind the `ignorePop` guard. All history calls are in try/catch.
-- **GSAP** is used only for window open, close, minimize-restore and maximize, and is skipped when `motionOK()` is false.
+- **Motion:** the `animate(el, keyframes, duration, easing)` helper (Web Animations API, no fill, resolves on finish or cancel) drives window open (250ms), minimize-restore (200ms), close (180ms, then the window is removed even if the animation is cancelled) and maximize (300ms). Easings come from `--ease-decel` / `--ease-accel`. Maximize sets the target inline px first and animates `left/top/width/height` from the computed rect, so inline styles stay the source of truth. Everything is skipped when `motionOK()` is false.
+- **Clock:** updates on each minute boundary (one aligned `setTimeout`, then a 60s interval). The WebGL probe in `detectRenderingMode` releases its context with `WEBGL_lose_context`.
 
 ## Terminal (`terminal-engine.js`)
 
