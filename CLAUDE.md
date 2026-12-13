@@ -87,7 +87,9 @@ window.PROJECTS = [{ slug, name, summary, stack: [], live?, repo?, readme: [/* b
 - **Dock:** one delegated click listener on `.dock` (menu items and the desktop icon keep direct listeners). A running item also gets `aria-label="<label>, open"`.
 - **Keyboard:** Esc closes the active window, except when focus is in `.terminal-input`, and returns focus to its dock button (or, when there is none, the window that is now active, then the first dock item).
 - **Meter:** `bumpMeter(level)` lights the meter when a window opens, on terminal keystrokes, and on link hover. It decays back to rest and is a no-op under reduced motion or `.software-rendering`.
-- **Splash:** about 1.4s (meter + boot log, exit at 1.1s, 0.3s fade). It is skipped on deep links, under reduced motion, and once `sessionStorage.seenSplash` is set.
+- **Splash:** about 1.4s (meter + boot log, exit at 1.1s, 0.3s fade). It is skipped on deep links (`?open=` or `?readme=`), under reduced motion, and once `sessionStorage.seenSplash` is set.
+- **Deep links and URL sync** (`// ---- URL and history ----`): `openFromUrl()` handles `?readme=<slug>` (validated by `openReadme`; an unknown slug leaves an empty desktop) and `?open=<app>`. `syncUrl()` runs from `focusWindow`, `focusTopWindow` and `openReadme` and calls `replaceState` only: `?readme=<slug>` for README (`this.readmeSlug`), `?open=work|about|terminal|contact`, bare path for Welcome or no window. Other query params are kept. Desktop history never grows; the canonical link stays the root.
+- **Mobile Back (≤768px):** at most one sentinel entry (`{ nz: 1 }`) while a window is visible. A user-initiated `openApp` pushes it if absent (load-time opens pass `{ auto: true }` and never push). `popstate` without `nz` closes the active sheet without animation and re-pushes if windows remain. Closing or minimizing the last visible window through the UI calls `history.back()` behind the `ignorePop` guard. All history calls are in try/catch.
 - **GSAP** is used only for window open, close, minimize-restore and maximize, and is skipped when `motionOK()` is false.
 
 ## Terminal (`terminal-engine.js`)

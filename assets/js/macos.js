@@ -44,6 +44,8 @@ class MacOSInterface {
         this.activeWindow = null;
         this.terminalEngines = new Map();
         this.mobile = window.matchMedia(MOBILE_QUERY);
+        this.readmeSlug = null;   // slug shown in the README window, for ?readme=<slug>
+        this.ignorePop = false;   // set while our own history.back() is in flight
 
         this.detectRenderingMode();
         this.templates = {
@@ -112,7 +114,8 @@ class MacOSInterface {
 
     initSplash() {
         const splash = document.getElementById('splash-screen');
-        const hasDeepLink = new URLSearchParams(window.location.search).get('open');
+        const params = new URLSearchParams(window.location.search);
+        const hasDeepLink = params.get('open') || params.get('readme');
 
         let seen = false;
         try { seen = sessionStorage.getItem('seenSplash') === '1'; } catch { /* storage blocked */ }
@@ -120,7 +123,7 @@ class MacOSInterface {
         // Skip on deep links, reduced motion / software rendering, or after the first view this session
         if (!splash || hasDeepLink || seen || !this.motionOK()) {
             if (splash) splash.remove();
-            if (!hasDeepLink) this.openApp('welcome');
+            if (!hasDeepLink) this.openApp('welcome', { auto: true });
             return;
         }
 
@@ -131,7 +134,7 @@ class MacOSInterface {
             splash.classList.add('splash-exit');
             setTimeout(() => {
                 splash.remove();
-                this.openApp('welcome');
+                this.openApp('welcome', { auto: true });
             }, 300);
         }, 1100);
     }
@@ -195,6 +198,8 @@ class MacOSInterface {
             });
         }
 
+        window.addEventListener('popstate', (e) => this.onPopState(e));
+
         // Keep windows on screen when the viewport changes (one update per frame)
         let resizeFrame = 0;
         window.addEventListener('resize', () => {
@@ -225,7 +230,8 @@ class MacOSInterface {
         });
     }
 
-    openApp(appName) {
+    // auto: opened without a user gesture (Welcome at load, deep links), so it never pushes history
+    openApp(appName, { auto = false } = {}) {
         if (appName === 'work') appName = 'projects';
         if (!this.templates[appName]) return;
         this.bumpMeter(6);
@@ -234,6 +240,7 @@ class MacOSInterface {
         if (this.windows.has(appName)) {
             const existing = this.windows.get(appName);
             if (existing.classList.contains('minimized')) this.restoreWindow(appName);
+            if (!auto) this.pushSentinel();
             this.focusWindow(appName);
             return;
         }
@@ -260,6 +267,9 @@ class MacOSInterface {
         }
 
         this.setupWindowEvents(windowElement, appName);
+        // Before focusWindow: its syncUrl then writes this window's URL onto the sentinel,
+        // and the entry below keeps the URL it had before the window opened
+        if (!auto) this.pushSentinel();
         this.focusWindow(appName);
         this.setDockState(appName, true);
     }
@@ -577,12 +587,13 @@ class MacOSInterface {
         });
     }
 
-    openReadme(slug) {
+    openReadme(slug, { auto = false } = {}) {
         const projects = Array.isArray(window.PROJECTS) ? window.PROJECTS : [];
         const project = projects.find(p => p.slug === slug);
         if (!project) return;
 
-        this.openApp('readme');
+        this.readmeSlug = project.slug; // before openApp, so its syncUrl already writes ?readme=<slug>
+        this.openApp('readme', { auto });
         const win = this.windows.get('readme');
         if (!win) return;
 
@@ -594,6 +605,7 @@ class MacOSInterface {
         const scroller = win.querySelector('.window-content');
 
         win.querySelector('.window-title').textContent = `${project.slug}/README.md`;
+        this.syncUrl();
         body.replaceChildren();
         fallback.replaceChildren();
         fallback.hidden = true;
@@ -643,7 +655,8 @@ class MacOSInterface {
             btn.addEventListener('click', () => {
                 const target = btn.dataset.open;
                 if (target) {
-                    this.closeWindow('welcome');
+                    // keepSentinel: openApp right after decides about history itself
+                    this.closeWindow('welcome', { keepSentinel: true });
                     this.openApp(target);
                 }
             });
@@ -695,15 +708,18 @@ class MacOSInterface {
         }
     }
 
-    closeWindow(appName) {
+    // keepSentinel: skip dropping the mobile Back sentinel (Back handler, Welcome buttons)
+    closeWindow(appName, { keepSentinel = false } = {}) {
         const windowElement = this.windows.get(appName);
         if (!windowElement) return;
 
         windowElement.remove();
         this.terminalEngines.delete(appName);
         this.windows.delete(appName);
+        if (appName === 'readme') this.readmeSlug = null;
         this.setDockState(appName, false);
         if (this.activeWindow === appName) this.focusTopWindow();
+        if (!keepSentinel) this.dropSentinelIfIdle();
     }
 
     // Minimize hides the window; the dock keeps its running dot and restores it.
@@ -712,6 +728,7 @@ class MacOSInterface {
         if (!windowElement) return;
         windowElement.classList.add('minimized');
         if (this.activeWindow === appName) this.focusTopWindow();
+        this.dropSentinelIfIdle();
         this.focusDockItem(appName);
     }
 
@@ -764,6 +781,8 @@ class MacOSInterface {
         this.activeWindow = appName;
         this.windows.forEach((el, name) => el.classList.toggle('is-active', name === appName));
 
+        this.syncUrl();
+
         if (keepFocus) return;
         const input = windowElement.querySelector('.terminal-input');
         setTimeout(() => (input || windowElement).focus({ preventScroll: true }), 10);
@@ -786,6 +805,94 @@ class MacOSInterface {
             this.activeWindow = top;
             this.windows.get(top).classList.add('is-active');
         }
+        this.syncUrl();
+    }
+
+    // ---- URL and history ----
+    // Desktop: the query mirrors the active window via replaceState only, so history never grows.
+    // Mobile (<=768px): at most one sentinel entry ({ nz: 1 }) sits on top while a window is
+    // visible, so the Back button closes the active sheet instead of leaving the site.
+    // Every history call is wrapped: they throw in some sandboxed and file:// contexts.
+
+    // Load-time deep links: ?readme=<slug> (validated by openReadme) or ?open=<app>
+    openFromUrl() {
+        const params = new URLSearchParams(window.location.search);
+        const readme = params.get('readme');
+        const open = params.get('open');
+        if (readme) this.openReadme(readme, { auto: true });
+        else if (open && open !== 'readme') this.openApp(open, { auto: true });
+        this.syncUrl(); // an unknown slug or app falls back to the bare path
+    }
+
+    urlForState() {
+        const params = new URLSearchParams(window.location.search);
+        params.delete('open');
+        params.delete('readme');
+        const app = this.activeWindow;
+        if (app === 'readme' && this.readmeSlug) params.set('readme', this.readmeSlug);
+        else if (app === 'projects') params.set('open', 'work');
+        else if (app === 'about' || app === 'terminal' || app === 'contact') params.set('open', app);
+        const query = params.toString();
+        return `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`;
+    }
+
+    syncUrl() {
+        try {
+            const url = this.urlForState();
+            const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+            if (url !== current) history.replaceState(history.state, '', url);
+        } catch { /* history unavailable */ }
+    }
+
+    hasVisibleWindows() {
+        for (const el of this.windows.values()) {
+            if (!el.classList.contains('minimized')) return true;
+        }
+        return false;
+    }
+
+    // User-initiated opens only (never at load), mobile only, and never stacked
+    pushSentinel() {
+        if (!this.mobile.matches) return;
+        try {
+            if (history.state && history.state.nz) return;
+            history.pushState({ nz: 1 }, '', this.urlForState());
+        } catch { /* history unavailable */ }
+    }
+
+    // The last visible window went away through the UI: remove our sentinel so Back leaves the site.
+    // ignorePop makes the handler skip the popstate this back() causes; the guard also stops a
+    // second close (e.g. Esc twice during the close animation) from going back two entries.
+    dropSentinelIfIdle() {
+        if (this.ignorePop || this.hasVisibleWindows()) return;
+        try {
+            if (!(history.state && history.state.nz)) return;
+            this.ignorePop = true;
+            history.back();
+        } catch {
+            this.ignorePop = false;
+        }
+    }
+
+    onPopState(e) {
+        if (this.ignorePop) {
+            // Our own back(). A window may have opened before it landed (back() is async and
+            // openApp saw the old sentinel), so restore the invariant for the current state.
+            this.ignorePop = false;
+            this.syncUrl();
+            if (this.hasVisibleWindows()) this.pushSentinel();
+            return;
+        }
+        // Forward onto a sentinel entry: nothing to close
+        if (e.state && e.state.nz) {
+            this.syncUrl();
+            return;
+        }
+        // Back from the sentinel: close the active sheet without animation
+        const name = this.activeWindow;
+        if (!name) return;
+        this.closeWindow(name, { keepSentinel: true }); // focusTopWindow syncs the URL
+        if (this.hasVisibleWindows()) this.pushSentinel();
     }
 
     setDockState(appName, running) {
@@ -862,7 +969,5 @@ class MacOSInterface {
 
 document.addEventListener('DOMContentLoaded', () => {
     window.macOS = new MacOSInterface();
-
-    const openParam = new URLSearchParams(window.location.search).get('open');
-    if (openParam) window.macOS.openApp(openParam);
+    window.macOS.openFromUrl();
 });
