@@ -917,7 +917,7 @@ class MacOSInterface {
             // openApp saw the old sentinel), so restore the invariant for the current state.
             this.ignorePop = false;
             this.syncUrl();
-            if (this.hasVisibleWindows()) this.pushSentinel();
+            if (this.hasVisibleWindows()) this.returnToSentinel();
             return;
         }
         // Forward onto a sentinel entry: nothing to close
@@ -929,7 +929,14 @@ class MacOSInterface {
         const name = this.activeWindow;
         if (!name) return;
         this.closeWindow(name, { keepSentinel: true }); // focusTopWindow syncs the URL
-        if (this.hasVisibleWindows()) this.pushSentinel();
+        if (this.hasVisibleWindows()) this.returnToSentinel();
+    }
+
+    // Step back onto the sentinel we just left. forward() reuses the existing entry, so no entry
+    // is added without a user gesture (browsers may skip script-added entries on Back).
+    // It lands as a popstate with { nz: 1 }, which only syncs the URL.
+    returnToSentinel() {
+        try { history.forward(); } catch { /* history unavailable */ }
     }
 
     setDockState(appName, running) {
