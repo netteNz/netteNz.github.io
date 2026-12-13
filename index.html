@@ -48,11 +48,10 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="preconnect" href="https://cdnjs.cloudflare.com">
     <link rel="dns-prefetch" href="https://www.googletagmanager.com">
     <link rel="stylesheet"
         href="https://fonts.googleapis.com/css2?family=Recursive:wght,CASL,MONO@300..800,0..1,0..1&display=swap">
-    <link rel="stylesheet" href="assets/css/main.css?v=4">
+    <link rel="stylesheet" href="assets/css/main.css?v=5">
     <noscript>
         <style>
             #splash-screen, .menu-bar, #desktop, .dock-container { display: none; }
@@ -61,14 +60,13 @@
         </style>
     </noscript>
 
-    <!-- Load order matters (defer keeps it): GSAP, data, terminal, window manager -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js" defer></script>
+    <!-- Load order matters (defer keeps it): DOMPurify, data, terminal, README viewer, window manager -->
     <!-- DOMPurify sanitizes third-party README HTML before readme-viewer.js inserts it -->
     <script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.0/dist/purify.min.js" integrity="sha384-DOUwTXbuiiQxlONuue5N42674XXDfjIJ/LTPtJMZ2ZV1Ir4NRQ3OnM/yM505YQAc" crossorigin="anonymous" defer></script>
-    <script src="assets/js/projects-data.js?v=3" defer></script>
-    <script src="assets/js/terminal-engine.js?v=5" defer></script>
+    <script src="assets/js/projects-data.js?v=4" defer></script>
+    <script src="assets/js/terminal-engine.js?v=6" defer></script>
     <script src="assets/js/readme-viewer.js?v=1" defer></script>
-    <script src="assets/js/macos.js?v=5" defer></script>
+    <script src="assets/js/macos.js?v=7" defer></script>
 
     <script type="application/ld+json">
     {
@@ -144,10 +142,10 @@
             <section>
                 <h2>Work</h2>
                 <ul>
+                    <li><a href="https://github.com/netteNz/macropad-profiles">MacroPad firmware</a>: CircuitPython firmware that gives an RP2040 macro pad per-app key profiles, encoder gestures and animated OLED panels.</li>
                     <li><a href="https://github.com/netteNz/oled-bonnet">OLED system HUD</a>: a system-monitor display for a Raspberry Pi, built on a partial-update OLED driver.</li>
                     <li><a href="https://github.com/netteNz/trading-dashboard">Trading dashboard</a>: a self-hosted charting dashboard with a custom indicator engine and live streaming.</li>
                     <li><a href="https://github.com/netteNz/reinforcement-learning-stocks">RL trading bot</a>: reinforcement learning agent for stock trading, trained with PPO (stable-baselines3) in a custom Gymnasium environment.</li>
-                    <li><a href="https://github.com/netteNz/macropad-profiles">MacroPad firmware</a>: CircuitPython firmware giving an RP2040 macro pad per-app key profiles and an OLED UI.</li>
                     <li><a href="https://nettenz.github.io/web-audio-app">Web audio player</a>: real-time audio visualizer built on the Web Audio API, with LUFS loudness metering and a live frequency spectrum.</li>
                     <li><a href="https://nettenz.github.io/earthquakes_pr.html">Earthquake visualization</a>: interactive map of Puerto Rico earthquake data, rendered in the browser with Python through PyScript.</li>
                     <li><a href="https://nettenz.github.io/veto-tsd/">Veto system</a>: team decision-making tool where members vote on options and can veto them.</li>

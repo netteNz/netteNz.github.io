@@ -6,6 +6,22 @@
 // Every value here is rendered as text (textContent / escaped), never as raw HTML.
 window.PROJECTS = [
     {
+        slug: 'macropad-profiles',
+        name: 'MacroPad firmware',
+        summary: 'CircuitPython firmware that gives an RP2040 macro pad per-app key profiles, encoder gestures and animated OLED panels.',
+        stack: ['circuitpython', 'rp2040', 'i2c', 'ssd1306', 'unittest'],
+        repo: 'https://github.com/netteNz/macropad-profiles',
+        readme: [
+            'One data-only profile file per app sets 12 keys, the knob and the LED mode; a bad file is skipped, never a crash',
+            'Encoder gestures, including hold-and-turn to open the profile picker',
+            'Non-blocking macros: held chords, delays, typed text and media keys',
+            'Extra SSD1306 panels behind a PCA9548A I²C mux, on a raw driver that rewrites only the pages that changed',
+            'Panel scenes: a spinning record with a tonearm for Spotify, and a rotating HUD with animated weather icons',
+            'Host-side unittest suite for the macro runner, gestures, profiles and panels, with USB stubbed',
+            'Works as a plain USB keyboard, no host software needed'
+        ]
+    },
+    {
         slug: 'oled-bonnet',
         name: 'OLED system HUD',
         summary: 'A system-monitor display for a Raspberry Pi, built on a partial-update OLED driver.',
@@ -43,20 +59,6 @@ window.PROJECTS = [
             'Custom Gymnasium trading environment',
             'Backtesting on historical market data',
             'Performance evaluation metrics'
-        ]
-    },
-    {
-        slug: 'macropad-profiles',
-        name: 'MacroPad firmware',
-        summary: 'CircuitPython firmware giving an RP2040 macro pad per-app key profiles and an OLED UI.',
-        stack: ['circuitpython', 'rp2040', 'i2c'],
-        repo: 'https://github.com/netteNz/macropad-profiles',
-        readme: [
-            'One profile file per app sets 12 keys, the knob and the LED mode',
-            'Encoder gestures, including hold-and-turn to switch profiles',
-            'Non-blocking macros: chords, delays, typed text and media keys',
-            'Optional extra OLEDs behind a PCA9548A I²C mux',
-            'Works as a plain USB keyboard, no host software needed'
         ]
     },
     {

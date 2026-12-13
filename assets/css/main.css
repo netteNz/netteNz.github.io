@@ -414,6 +414,13 @@ code, kbd, pre {
 .window-controls:hover .window-maximize,
 .window-controls:focus-within .window-maximize { background: #28C840; }
 
+/* Touch screens have no hover: colour the active window's controls so they read as buttons */
+@media (hover: none) {
+    .window.is-active .window-close { background: #FF5F57; }
+    .window.is-active .window-minimize { background: #FEBC2E; }
+    .window.is-active .window-maximize { background: #28C840; }
+}
+
 /* ===== Buttons ===== */
 .btn {
     display: inline-flex;
@@ -647,6 +654,14 @@ code, kbd, pre {
 
 .dock-item:hover .dock-label,
 .dock-item:focus-visible .dock-label { opacity: 1; }
+
+/* Separates the fixed apps from transient items (README) that exist only while their window is open */
+.dock-divider {
+    align-self: stretch;
+    width: 1px;
+    margin: 6px 4px;
+    background: var(--rule);
+}
 
 /* ===== About window ===== */
 .md-file-content {
@@ -1013,7 +1028,9 @@ a.contact-list-value:hover { color: var(--accent); text-decoration: underline; }
 @media (max-width: 600px) {
     .work { padding: 20px 16px 32px; }
     .work-row { grid-template-columns: 1fr; }
-    .work-links { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding-top: 0; }
+    .work-links { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0 20px; padding-top: 0; }
+    /* 32px touch targets for the row links */
+    .work-link { display: inline-flex; align-items: center; min-height: 32px; }
 }
 
 /* Project name as a link: keeps the heading look, mauve underline on hover */
@@ -1054,6 +1071,10 @@ a.contact-list-value:hover { color: var(--accent); text-decoration: underline; }
 .readme-body:empty { display: none; }
 .readme-body:not(:empty) { margin-bottom: 24px; }
 .readme-body > :first-child { margin-top: 0; }
+/* GitHub wraps the README (div.md > article > div.markdown-heading > h1), so the first heading's own
+   margin would stack on the window padding. Specificity (0,3,2) beats the .markdown-heading rule below. */
+.readme-body article > :first-child,
+.readme-body article > .markdown-heading:first-child > :is(h1, h2, h3, h4, h5, h6) { margin-top: 0; }
 
 .readme-body h1,
 .readme-body h2,
@@ -1196,6 +1217,9 @@ a.contact-list-value:hover { color: var(--accent); text-decoration: underline; }
     .window-maximize { display: none; }
     .window-header-spacer { width: 36px; }
 
+    /* 16px keeps iOS Safari from zooming when the terminal input takes focus (the input inherits) */
+    .terminal-content { font-size: var(--fs-16); }
+
     /* Larger touch targets for the remaining controls */
     .window-control { position: relative; width: 14px; height: 14px; }
     .window-control::after { content: ''; position: absolute; inset: -8px; }
@@ -1242,6 +1266,9 @@ a.contact-list-value:hover { color: var(--accent); text-decoration: underline; }
 
     .dock-item.active .dock-label { color: var(--ink); }
     .dock-item.active::after { bottom: auto; top: 2px; }
+
+    /* The tab bar has no divider; a transient item is just another tab */
+    .dock-divider { display: none; }
 
     .welcome-content { padding: 24px 16px; }
     .welcome-name { font-size: var(--fs-28); }

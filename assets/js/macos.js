@@ -1,5 +1,5 @@
 // Window manager for the nettenzOS desktop: windows, dock, menu bar, level meter.
-// Load order (all `defer`): gsap, dompurify -> projects-data.js -> terminal-engine.js -> readme-viewer.js -> macos.js.
+// Load order (all `defer`): dompurify -> projects-data.js -> terminal-engine.js -> readme-viewer.js -> macos.js.
 
 const MOBILE_QUERY = '(max-width: 768px)';
 
@@ -17,6 +17,15 @@ const APP_SIZES = {
 const MIN_WINDOW = [360, 220];
 const MENU_H = 32;
 const DOCK_SPACE = 88; // matches positionWindow / maximize: keep windows clear of the dock
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+// Window motion (Web Animations API). Easings read the --ease-* tokens in main.css.
+const WINDOW_HIDDEN = { opacity: 0, transform: 'translateY(12px) scale(0.96)' };
+const WINDOW_SHOWN = { opacity: 1, transform: 'none' };
+function easeToken(name, fallback) {
+    const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return value || fallback;
+}
 const RESIZE_EDGES = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
 
 // Messages for ReadmeViewer failure reasons. Each ends by pointing at the fallback below it.
@@ -43,6 +52,8 @@ class MacOSInterface {
         this.activeWindow = null;
         this.terminalEngines = new Map();
         this.mobile = window.matchMedia(MOBILE_QUERY);
+        this.readmeSlug = null;   // slug shown in the README window, for ?readme=<slug>
+        this.ignorePop = false;   // set while our own history.back() is in flight
 
         this.detectRenderingMode();
         this.templates = {
@@ -78,6 +89,8 @@ class MacOSInterface {
                     || renderer.includes('llvmpipe')
                     || renderer.includes('virtualbox');
             }
+            // Probe done: release the context instead of waiting for GC
+            gl.getExtension('WEBGL_lose_context')?.loseContext();
         }
 
         // Also check for reduced motion preference
@@ -100,8 +113,23 @@ class MacOSInterface {
     }
 
     init() {
-        this.updateTime();
-        setInterval(() => this.updateTime(), 1000);
+        // history.state survives a reload, so a { nz: 1 } here was pushed by the previous page
+        // load. Clear it before anything opens: pushSentinel would otherwise never push, and
+        // dropSentinelIfIdle's back() would leave this document instead of firing popstate.
+        try {
+            if (history.state && history.state.nz) history.replaceState(null, '', window.location.href);
+        } catch { /* history unavailable */ }
+
+        // The clock shows minutes. Re-aim at the next minute boundary on every tick, so sleep or
+        // background throttling can't leave the phase (and the minute shown) behind
+        const tick = () => {
+            this.updateTime();
+            setTimeout(tick, 60000 - (Date.now() % 60000) + 50);
+        };
+        tick();
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) this.updateTime();
+        });
         this.setupEventListeners();
         this.meterRest = 3;
         this.meterLevel = this.meterRest;
@@ -111,7 +139,8 @@ class MacOSInterface {
 
     initSplash() {
         const splash = document.getElementById('splash-screen');
-        const hasDeepLink = new URLSearchParams(window.location.search).get('open');
+        const params = new URLSearchParams(window.location.search);
+        const hasDeepLink = params.get('open') || params.get('readme');
 
         let seen = false;
         try { seen = sessionStorage.getItem('seenSplash') === '1'; } catch { /* storage blocked */ }
@@ -119,7 +148,7 @@ class MacOSInterface {
         // Skip on deep links, reduced motion / software rendering, or after the first view this session
         if (!splash || hasDeepLink || seen || !this.motionOK()) {
             if (splash) splash.remove();
-            if (!hasDeepLink) this.openApp('welcome');
+            if (!hasDeepLink) this.openApp('welcome', { auto: true });
             return;
         }
 
@@ -130,7 +159,7 @@ class MacOSInterface {
             splash.classList.add('splash-exit');
             setTimeout(() => {
                 splash.remove();
-                this.openApp('welcome');
+                this.openApp('welcome', { auto: true });
             }, 300);
         }, 1100);
     }
@@ -138,6 +167,22 @@ class MacOSInterface {
     motionOK() {
         return !window.matchMedia('(prefers-reduced-motion: reduce)').matches
             && !document.documentElement.classList.contains('software-rendering');
+    }
+
+    // Runs keyframes with no fill, so nothing to clear afterwards. Resolves on finish or cancel
+    // (and at once when WAAPI is missing), so callers waiting on it can never get stuck.
+    animate(el, keyframes, duration, easing) {
+        return new Promise(resolve => {
+            let animation;
+            try {
+                animation = el.animate(keyframes, { duration, easing });
+            } catch {
+                resolve(null);
+                return;
+            }
+            animation.onfinish = () => resolve(animation);
+            animation.oncancel = () => resolve(animation);
+        });
     }
 
     // ---- Level meter (signature element) ----
@@ -181,9 +226,29 @@ class MacOSInterface {
     }
 
     setupEventListeners() {
-        // Dock, menu bar and desktop icons are all <button data-app>
-        document.querySelectorAll('.dock-item, .menu-item, .desktop-icon').forEach(item => {
+        // Menu bar and desktop icons are <button data-app> with direct listeners
+        document.querySelectorAll('.menu-item, .desktop-icon').forEach(item => {
             item.addEventListener('click', () => this.openApp(item.dataset.app));
+        });
+        // Dock clicks are delegated, so transient items (README) need no listener of their own
+        const dock = document.querySelector('.dock');
+        if (dock) {
+            dock.addEventListener('click', (e) => {
+                const item = e.target.closest && e.target.closest('.dock-item');
+                if (item && dock.contains(item)) this.openApp(item.dataset.app);
+            });
+        }
+
+        window.addEventListener('popstate', (e) => this.onPopState(e));
+
+        // Keep windows on screen when the viewport changes (one update per frame)
+        let resizeFrame = 0;
+        window.addEventListener('resize', () => {
+            if (resizeFrame) return;
+            resizeFrame = requestAnimationFrame(() => {
+                resizeFrame = 0;
+                this.fitWindowsToViewport();
+            });
         });
 
         // Meter reacts to link hover (throttled)
@@ -206,7 +271,8 @@ class MacOSInterface {
         });
     }
 
-    openApp(appName) {
+    // auto: opened without a user gesture (Welcome at load, deep links), so it never pushes history
+    openApp(appName, { auto = false } = {}) {
         if (appName === 'work') appName = 'projects';
         if (!this.templates[appName]) return;
         this.bumpMeter(6);
@@ -214,7 +280,9 @@ class MacOSInterface {
         // Already open: restore if minimized, then just focus it
         if (this.windows.has(appName)) {
             const existing = this.windows.get(appName);
+            this.cancelClose(existing);
             if (existing.classList.contains('minimized')) this.restoreWindow(appName);
+            if (!auto) this.pushSentinel();
             this.focusWindow(appName);
             return;
         }
@@ -234,13 +302,14 @@ class MacOSInterface {
 
         document.getElementById('windows-container').appendChild(windowElement);
 
-        if (typeof gsap !== 'undefined' && this.motionOK()) {
-            gsap.fromTo(windowElement,
-                { scale: 0.96, opacity: 0, y: 12 },
-                { scale: 1, opacity: 1, y: 0, duration: 0.25, ease: 'power2.out', clearProps: 'transform,opacity' });
+        if (this.motionOK()) {
+            this.animate(windowElement, [WINDOW_HIDDEN, WINDOW_SHOWN], 250, easeToken('--ease-decel', 'cubic-bezier(0, 0, 0.2, 1)'));
         }
 
         this.setupWindowEvents(windowElement, appName);
+        // Before focusWindow: its syncUrl then writes this window's URL onto the sentinel,
+        // and the entry below keeps the URL it had before the window opened
+        if (!auto) this.pushSentinel();
         this.focusWindow(appName);
         this.setDockState(appName, true);
     }
@@ -258,6 +327,8 @@ class MacOSInterface {
         windowElement.setAttribute('aria-labelledby', title.id);
 
         windowElement.querySelector('.window-content').appendChild(contentTemplate.content.cloneNode(true));
+        // Welcome has no dock item to restore it from, so it can't be minimized
+        if (appName === 'welcome') windowElement.querySelector('.window-minimize').hidden = true;
         return windowElement;
     }
 
@@ -273,20 +344,59 @@ class MacOSInterface {
         return titles[appName] || appName;
     }
 
+    // Fit a rect (px numbers) inside the desktop: below the menu bar, above the dock.
+    // Size shrinks to the viewport first, then the origin moves so the whole window is visible.
+    clampRect({ left, top, width, height }) {
+        const maxW = window.innerWidth - 32;
+        const maxH = window.innerHeight - MENU_H - DOCK_SPACE - 16;
+        const w = Math.min(width || 820, maxW);
+        const h = Math.min(height || 600, maxH);
+        const l = Math.max(0, Math.min(left || 0, window.innerWidth - w));
+        const t = Math.max(MENU_H, Math.min(top || 0, window.innerHeight - DOCK_SPACE - h));
+        return { left: l, top: t, width: w, height: h };
+    }
+
+    // Reads and writes the inline px styles, which stay the source of truth for window geometry
+    clampWindow(windowElement) {
+        const s = windowElement.style;
+        const r = this.clampRect({
+            left: parseFloat(s.left), top: parseFloat(s.top),
+            width: parseFloat(s.width), height: parseFloat(s.height)
+        });
+        s.left = `${r.left}px`;
+        s.top = `${r.top}px`;
+        s.width = `${r.width}px`;
+        s.height = `${r.height}px`;
+    }
+
+    // The desktop between the menu bar and the dock
+    maximizedRect() {
+        const top = MENU_H + 8;
+        return {
+            left: '8px',
+            top: `${top}px`,
+            width: `${window.innerWidth - 16}px`,
+            height: `${window.innerHeight - top - DOCK_SPACE}px`
+        };
+    }
+
+    fitWindowsToViewport() {
+        if (this.mobile.matches) return; // sheets are sized by CSS
+        this.windows.forEach(el => {
+            if (el.classList.contains('maximized')) Object.assign(el.style, this.maximizedRect());
+            else this.clampWindow(el);
+        });
+    }
+
     // Cascade new windows and keep them inside the viewport (above the dock)
     positionWindow(windowElement) {
-        const menuH = 32;
-        const dockSpace = 88;
-        const maxW = window.innerWidth - 32;
-        const maxH = window.innerHeight - menuH - dockSpace - 16;
-        const w = Math.min(parseInt(windowElement.style.width, 10) || 820, maxW);
-        const h = Math.min(parseInt(windowElement.style.height, 10) || 600, maxH);
-        windowElement.style.width = `${w}px`;
-        windowElement.style.height = `${h}px`;
+        this.clampWindow(windowElement);
+        const w = parseFloat(windowElement.style.width);
+        const h = parseFloat(windowElement.style.height);
 
         const offset = Math.min(this.windows.size * 28, 168);
         const left = Math.min(120 + offset, Math.max(16, window.innerWidth - w - 16));
-        const top = Math.min(menuH + 24 + offset, Math.max(menuH + 8, window.innerHeight - dockSpace - h));
+        const top = Math.min(MENU_H + 24 + offset, Math.max(MENU_H + 8, window.innerHeight - DOCK_SPACE - h));
         windowElement.style.left = `${left}px`;
         windowElement.style.top = `${top}px`;
     }
@@ -517,12 +627,13 @@ class MacOSInterface {
         });
     }
 
-    openReadme(slug) {
+    openReadme(slug, { auto = false } = {}) {
         const projects = Array.isArray(window.PROJECTS) ? window.PROJECTS : [];
         const project = projects.find(p => p.slug === slug);
         if (!project) return;
 
-        this.openApp('readme');
+        this.readmeSlug = project.slug; // before openApp, so its syncUrl already writes ?readme=<slug>
+        this.openApp('readme', { auto });
         const win = this.windows.get('readme');
         if (!win) return;
 
@@ -534,6 +645,7 @@ class MacOSInterface {
         const scroller = win.querySelector('.window-content');
 
         win.querySelector('.window-title').textContent = `${project.slug}/README.md`;
+        this.syncUrl();
         body.replaceChildren();
         fallback.replaceChildren();
         fallback.hidden = true;
@@ -583,7 +695,8 @@ class MacOSInterface {
             btn.addEventListener('click', () => {
                 const target = btn.dataset.open;
                 if (target) {
-                    this.closeWindow('welcome');
+                    // keepSentinel: openApp right after decides about history itself
+                    this.closeWindow('welcome', { keepSentinel: true });
                     this.openApp(target);
                 }
             });
@@ -624,26 +737,47 @@ class MacOSInterface {
     requestClose(appName, { restoreFocus = false } = {}) {
         const windowElement = this.windows.get(appName);
         if (!windowElement) return;
+        // One close at a time; reopening the app during the animation clears the flag (cancelClose)
+        if (windowElement.dataset.closing) return;
         const done = () => {
+            // Skip if the close was cancelled by a reopen, or this element is no longer the app's window
+            if (!windowElement.dataset.closing || this.windows.get(appName) !== windowElement) return;
             this.closeWindow(appName);
             if (restoreFocus) this.focusDockItem(appName);
         };
-        if (typeof gsap !== 'undefined' && this.motionOK()) {
-            gsap.to(windowElement, { scale: 0.96, opacity: 0, y: 12, duration: 0.18, ease: 'power2.in', onComplete: done });
+        windowElement.dataset.closing = '1';
+        if (this.motionOK()) {
+            const closing = this.animate(windowElement, [WINDOW_SHOWN, WINDOW_HIDDEN], 180, easeToken('--ease-accel', 'cubic-bezier(0.4, 0, 1, 1)'));
+            // No fill: hold the end state inline so the window doesn't flash back before removal.
+            // The running animation overrides this until it ends.
+            windowElement.style.opacity = '0';
+            closing.then(done);
         } else {
             done();
         }
     }
 
-    closeWindow(appName) {
+    // The app was reopened while its close animation was running: keep the window.
+    // Clear the flag first, so the animation's completion (cancel resolves it too) does nothing.
+    cancelClose(windowElement) {
+        if (!windowElement.dataset.closing) return;
+        delete windowElement.dataset.closing;
+        windowElement.style.opacity = '';
+        windowElement.getAnimations?.().forEach(animation => animation.cancel());
+    }
+
+    // keepSentinel: skip dropping the mobile Back sentinel (Back handler, Welcome buttons)
+    closeWindow(appName, { keepSentinel = false } = {}) {
         const windowElement = this.windows.get(appName);
         if (!windowElement) return;
 
         windowElement.remove();
         this.terminalEngines.delete(appName);
         this.windows.delete(appName);
+        if (appName === 'readme') this.readmeSlug = null;
         this.setDockState(appName, false);
         if (this.activeWindow === appName) this.focusTopWindow();
+        if (!keepSentinel) this.dropSentinelIfIdle();
     }
 
     // Minimize hides the window; the dock keeps its running dot and restores it.
@@ -652,6 +786,7 @@ class MacOSInterface {
         if (!windowElement) return;
         windowElement.classList.add('minimized');
         if (this.activeWindow === appName) this.focusTopWindow();
+        this.dropSentinelIfIdle();
         this.focusDockItem(appName);
     }
 
@@ -659,8 +794,8 @@ class MacOSInterface {
         const windowElement = this.windows.get(appName);
         if (!windowElement) return;
         windowElement.classList.remove('minimized');
-        if (typeof gsap !== 'undefined' && this.motionOK()) {
-            gsap.fromTo(windowElement, { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.2, ease: 'power2.out', clearProps: 'transform,opacity' });
+        if (this.motionOK()) {
+            this.animate(windowElement, [WINDOW_HIDDEN, WINDOW_SHOWN], 200, easeToken('--ease-decel', 'cubic-bezier(0, 0, 0.2, 1)'));
         }
     }
 
@@ -669,7 +804,6 @@ class MacOSInterface {
         if (!windowElement || this.mobile.matches) return;
 
         const isMaximized = windowElement.classList.contains('maximized');
-        const duration = this.motionOK() ? 0.3 : 0;
         let target;
 
         if (!isMaximized) {
@@ -677,22 +811,28 @@ class MacOSInterface {
             windowElement.dataset.originalTop = windowElement.style.top;
             windowElement.dataset.originalWidth = windowElement.style.width;
             windowElement.dataset.originalHeight = windowElement.style.height;
-            // Fill the desktop between the menu bar and the dock
-            target = { left: '8px', top: '40px', width: `${window.innerWidth - 16}px`, height: `${window.innerHeight - 40 - 88}px` };
+            target = this.maximizedRect();
         } else {
-            target = {
-                left: windowElement.dataset.originalLeft,
-                top: windowElement.dataset.originalTop,
-                width: windowElement.dataset.originalWidth,
-                height: windowElement.dataset.originalHeight
-            };
+            // The viewport may have changed while maximized: restore into the current desktop
+            const d = windowElement.dataset;
+            const r = this.clampRect({
+                left: parseFloat(d.originalLeft), top: parseFloat(d.originalTop),
+                width: parseFloat(d.originalWidth), height: parseFloat(d.originalHeight)
+            });
+            target = { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` };
         }
 
+        // Start from what is on screen now (computed, so a running maximize is picked up mid-way)
+        const cs = getComputedStyle(windowElement);
+        const from = { left: cs.left, top: cs.top, width: cs.width, height: cs.height };
+
         windowElement.classList.toggle('maximized', !isMaximized);
-        if (typeof gsap !== 'undefined' && duration) {
-            gsap.to(windowElement, { ...target, duration, ease: 'power2.out' });
-        } else {
-            Object.assign(windowElement.style, target);
+        // Inline px stay the source of truth (resize handles, clampWindow and restore read them back),
+        // so set the end state first and only animate the visual path to it.
+        Object.assign(windowElement.style, target);
+        // A later animation overrides an earlier one, so a double click needs no cancel bookkeeping
+        if (this.motionOK()) {
+            this.animate(windowElement, [from, target], 300, easeToken('--ease-decel', 'cubic-bezier(0, 0, 0.2, 1)'));
         }
     }
 
@@ -703,6 +843,8 @@ class MacOSInterface {
         windowElement.style.zIndex = ++this.zIndex;
         this.activeWindow = appName;
         this.windows.forEach((el, name) => el.classList.toggle('is-active', name === appName));
+
+        this.syncUrl();
 
         if (keepFocus) return;
         const input = windowElement.querySelector('.terminal-input');
@@ -726,22 +868,176 @@ class MacOSInterface {
             this.activeWindow = top;
             this.windows.get(top).classList.add('is-active');
         }
+        this.syncUrl();
+    }
+
+    // ---- URL and history ----
+    // Desktop: the query mirrors the active window via replaceState only, so history never grows.
+    // Mobile (<=768px): at most one sentinel entry ({ nz: 1 }) sits on top while a window is
+    // visible, so the Back button closes the active sheet instead of leaving the site.
+    // Every history call is wrapped: they throw in some sandboxed and file:// contexts.
+
+    // Load-time deep links: ?readme=<slug> (validated by openReadme) or ?open=<app>
+    openFromUrl() {
+        const params = new URLSearchParams(window.location.search);
+        const readme = params.get('readme');
+        const open = params.get('open');
+        if (readme) this.openReadme(readme, { auto: true });
+        else if (open && open !== 'readme') this.openApp(open, { auto: true });
+        this.syncUrl(); // an unknown slug or app falls back to the bare path
+    }
+
+    urlForState() {
+        const params = new URLSearchParams(window.location.search);
+        params.delete('open');
+        params.delete('readme');
+        const app = this.activeWindow;
+        if (app === 'readme' && this.readmeSlug) params.set('readme', this.readmeSlug);
+        else if (app === 'projects') params.set('open', 'work');
+        else if (app === 'about' || app === 'terminal' || app === 'contact') params.set('open', app);
+        const query = params.toString();
+        return `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`;
+    }
+
+    syncUrl() {
+        try {
+            const url = this.urlForState();
+            const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+            if (url !== current) history.replaceState(history.state, '', url);
+        } catch { /* history unavailable */ }
+    }
+
+    hasVisibleWindows() {
+        for (const el of this.windows.values()) {
+            if (!el.classList.contains('minimized')) return true;
+        }
+        return false;
+    }
+
+    // User-initiated opens only (never at load), mobile only, and never stacked
+    pushSentinel() {
+        if (!this.mobile.matches) return;
+        try {
+            if (history.state && history.state.nz) return;
+            history.pushState({ nz: 1 }, '', this.urlForState());
+        } catch { /* history unavailable */ }
+    }
+
+    // The last visible window went away through the UI: remove our sentinel so Back leaves the site.
+    // ignorePop makes the handler skip the popstate this back() causes; the guard also stops a
+    // second close (e.g. Esc twice during the close animation) from going back two entries.
+    dropSentinelIfIdle() {
+        if (this.ignorePop || this.hasVisibleWindows()) return;
+        try {
+            if (!(history.state && history.state.nz)) return;
+            this.ignorePop = true;
+            history.back();
+        } catch {
+            this.ignorePop = false;
+        }
+    }
+
+    onPopState(e) {
+        if (this.ignorePop) {
+            // Our own back(). A window may have opened before it landed (back() is async and
+            // openApp saw the old sentinel), so restore the invariant for the current state.
+            this.ignorePop = false;
+            this.syncUrl();
+            if (this.hasVisibleWindows()) this.returnToSentinel();
+            return;
+        }
+        // Forward onto a sentinel entry: nothing to close
+        if (e.state && e.state.nz) {
+            this.syncUrl();
+            return;
+        }
+        // Back from the sentinel: close the active sheet without animation
+        const name = this.activeWindow;
+        if (!name) return;
+        this.closeWindow(name, { keepSentinel: true }); // focusTopWindow syncs the URL
+        if (this.hasVisibleWindows()) this.returnToSentinel();
+    }
+
+    // Step back onto the sentinel we just left. forward() reuses the existing entry, so no entry
+    // is added without a user gesture (browsers may skip script-added entries on Back).
+    // It lands as a popstate with { nz: 1 }, which only syncs the URL.
+    returnToSentinel() {
+        try { history.forward(); } catch { /* history unavailable */ }
     }
 
     setDockState(appName, running) {
+        if (appName === 'readme') this.setTransientDockItem(appName, running);
         const dockItem = document.querySelector(`.dock-item[data-app="${appName}"]`);
-        if (dockItem) dockItem.classList.toggle('active', running);
+        if (!dockItem) return;
+        dockItem.classList.toggle('active', running);
+        // The running dot is visual only; say it to assistive tech too
+        const label = dockItem.querySelector('.dock-label');
+        if (running && label) dockItem.setAttribute('aria-label', `${label.textContent}, open`);
+        else dockItem.removeAttribute('aria-label');
     }
 
+    // README has no fixed dock item: one exists (after a divider) only while its window is open,
+    // so a minimized README can always be restored. Static markup only; clicks are delegated on .dock.
+    setTransientDockItem(appName, present) {
+        const dock = document.querySelector('.dock');
+        if (!dock) return;
+        const existing = dock.querySelector(`.dock-item--transient[data-app="${appName}"]`);
+        if (!present) {
+            if (existing) existing.remove();
+            if (!dock.querySelector('.dock-item--transient')) {
+                const divider = dock.querySelector('.dock-divider');
+                if (divider) divider.remove();
+            }
+            return;
+        }
+        if (existing) return;
+
+        if (!dock.querySelector('.dock-divider')) {
+            const divider = document.createElement('div');
+            divider.className = 'dock-divider';
+            divider.setAttribute('aria-hidden', 'true');
+            dock.append(divider);
+        }
+
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'dock-item dock-item--transient';
+        item.dataset.app = appName;
+
+        // Document icon, same shape as the resume link icon
+        const svg = document.createElementNS(SVG_NS, 'svg');
+        svg.setAttribute('aria-hidden', 'true');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('fill', 'none');
+        svg.setAttribute('stroke', 'currentColor');
+        svg.setAttribute('stroke-width', '1.5');
+        const page = document.createElementNS(SVG_NS, 'path');
+        page.setAttribute('d', 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z');
+        const fold = document.createElementNS(SVG_NS, 'polyline');
+        fold.setAttribute('points', '14 2 14 8 20 8');
+        const lines = document.createElementNS(SVG_NS, 'path');
+        lines.setAttribute('d', 'M8 13h8M8 17h5');
+        svg.append(page, fold, lines);
+
+        const label = document.createElement('span');
+        label.className = 'dock-label';
+        label.textContent = 'README';
+
+        item.append(svg, label);
+        dock.append(item);
+    }
+
+    // Falls back to the window that is now active, then the first dock item, so focus never
+    // drops to <body> when the closed app had no dock item (Welcome) or lost it (README)
     focusDockItem(appName) {
-        const dockItem = document.querySelector(`.dock-item[data-app="${appName}"]`);
+        const dockItem = document.querySelector(`.dock-item[data-app="${appName}"]`)
+            || (this.activeWindow && this.windows.get(this.activeWindow))
+            || document.querySelector('.dock-item');
         if (dockItem) dockItem.focus({ preventScroll: true });
     }
 }
 
 document.addEventListener('DOMContentLoaded', () => {
     window.macOS = new MacOSInterface();
-
-    const openParam = new URLSearchParams(window.location.search).get('open');
-    if (openParam) window.macOS.openApp(openParam);
+    window.macOS.openFromUrl();
 });
