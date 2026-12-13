@@ -35,7 +35,7 @@ window.PROJECTS = [{ slug, name, summary, stack: [], live?, repo?, readme: [/* b
 
 ## README viewer
 
-- **Window:** app `readme` is a single reused window (760x640, mobile sheet at ≤768px). `macOS.openReadme(slug)` opens or focuses it, sets the title to `<slug>/README.md`, and renders loading, success or failure. A request counter drops stale results (open A, then B: only B renders). It is opened from the Work "README" button, a click on a project directory in `ls`, and `cat README.md` in a project directory. It has no dock item.
+- **Window:** app `readme` is a single reused window (760x640, mobile sheet at ≤768px). `macOS.openReadme(slug)` opens or focuses it, sets the title to `<slug>/README.md`, and renders loading, success or failure. A request counter drops stale results (open A, then B: only B renders). It is opened from the Work "README" button, a click on a project directory in `ls`, and `cat README.md` in a project directory. It has no fixed dock item: while it is open, `setDockState('readme', true)` adds a transient `.dock-item--transient` (document icon, label "README") after a 1px `.dock-divider`, and closing the window removes both. On the mobile tab bar the divider is hidden.
 - **Fetch:** `GET api.github.com/repos/<owner>/<repo>/readme` with `Accept: application/vnd.github.html+json` (CORS open, no token). Only `https://github.com/<owner>/<repo>` URLs are accepted.
 - **Cache:** raw HTML in `sessionStorage['readme:<owner>/<repo>']`. It is sanitized again on every render, so the cache is never trusted.
 - **Rate limit:** 60 requests per hour per visitor IP. On 403/429, 404 or a network error, the window shows a short message plus the project's `summary` and `readme` bullets, and always a "View on GitHub" link.
@@ -82,8 +82,10 @@ window.PROJECTS = [{ slug, name, summary, stack: [], live?, repo?, readme: [/* b
 - Apps: `welcome`, `about`, `projects` (titled "Work"; `?open=work` and `?open=projects` both deep-link), `terminal`, `contact`, `readme`. Default sizes are in `APP_SIZES`, clamped to the viewport.
 - **Dragging:** Pointer Events with `setPointerCapture`, disabled at ≤768px and when maximized.
 - **Resizing:** `makeResizable()` injects 8 `.window-resize` edge/corner handles (4px outside the border, so `.window` has no `overflow: hidden`; header/content round their own corners via `--window-inner-radius`). Min `MIN_WINDOW` 360x220, clamped between the menu bar and the dock (88px, same as maximize), disabled at ≤768px and when maximized.
-- **Minimize:** hides the window (`.minimized`). The dock dot stays, and a dock click restores it. Reopening an open app only focuses it.
-- **Keyboard:** Esc closes the active window, except when focus is in `.terminal-input`, and returns focus to its dock button.
+- **Viewport resize:** one rAF-throttled `resize` listener runs `fitWindowsToViewport()` (skipped at ≤768px): maximized windows take `maximizedRect()`, the rest go through `clampWindow()` (shrink to fit, then move fully on screen, using `MENU_H` / `DOCK_SPACE`). Un-maximizing also clamps the saved rect to the current viewport.
+- **Minimize:** hides the window (`.minimized`). The dock dot stays, and a dock click restores it. Reopening an open app only focuses it. Welcome has no dock item, so its minimize control is `hidden`.
+- **Dock:** one delegated click listener on `.dock` (menu items and the desktop icon keep direct listeners). A running item also gets `aria-label="<label>, open"`.
+- **Keyboard:** Esc closes the active window, except when focus is in `.terminal-input`, and returns focus to its dock button (or, when there is none, the window that is now active, then the first dock item).
 - **Meter:** `bumpMeter(level)` lights the meter when a window opens, on terminal keystrokes, and on link hover. It decays back to rest and is a no-op under reduced motion or `.software-rendering`.
 - **Splash:** about 1.4s (meter + boot log, exit at 1.1s, 0.3s fade). It is skipped on deep links, under reduced motion, and once `sessionStorage.seenSplash` is set.
 - **GSAP** is used only for window open, close, minimize-restore and maximize, and is skipped when `motionOK()` is false.

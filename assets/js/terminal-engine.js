@@ -623,10 +623,15 @@ Type the project name to open it in a new tab.</div>`;
         return { type: 'exit' };
     }
 
+    // Smooth scrolling only when the window manager allows motion (reduced motion, software rendering)
+    scrollBehavior() {
+        return window.macOS?.motionOK?.() ? 'smooth' : 'auto';
+    }
+
     scrollToBottom(terminalContent) {
         const inputLine = terminalContent.querySelector('.terminal-input-line');
         if (inputLine) {
-            inputLine.scrollIntoView({ behavior: 'smooth', block: 'end' });
+            inputLine.scrollIntoView({ behavior: this.scrollBehavior(), block: 'end' });
         } else {
             terminalContent.scrollTop = terminalContent.scrollHeight;
         }
@@ -646,7 +651,7 @@ Type the project name to open it in a new tab.</div>`;
             <input type="text" class="terminal-input" aria-label="Terminal command" autocomplete="off" autocapitalize="off" spellcheck="false">`;
 
         terminalContent.appendChild(newInputLine);
-        setTimeout(() => newInputLine.scrollIntoView({ behavior: 'smooth', block: 'end' }), 10);
+        setTimeout(() => newInputLine.scrollIntoView({ behavior: this.scrollBehavior(), block: 'end' }), 10);
 
         const input = newInputLine.querySelector('.terminal-input');
         if (input) this.setupInput(input, terminalContent);

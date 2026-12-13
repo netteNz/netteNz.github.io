@@ -17,6 +17,7 @@ const APP_SIZES = {
 const MIN_WINDOW = [360, 220];
 const MENU_H = 32;
 const DOCK_SPACE = 88; // matches positionWindow / maximize: keep windows clear of the dock
+const SVG_NS = 'http://www.w3.org/2000/svg';
 const RESIZE_EDGES = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
 
 // Messages for ReadmeViewer failure reasons. Each ends by pointing at the fallback below it.
@@ -181,9 +182,27 @@ class MacOSInterface {
     }
 
     setupEventListeners() {
-        // Dock, menu bar and desktop icons are all <button data-app>
-        document.querySelectorAll('.dock-item, .menu-item, .desktop-icon').forEach(item => {
+        // Menu bar and desktop icons are <button data-app> with direct listeners
+        document.querySelectorAll('.menu-item, .desktop-icon').forEach(item => {
             item.addEventListener('click', () => this.openApp(item.dataset.app));
+        });
+        // Dock clicks are delegated, so transient items (README) need no listener of their own
+        const dock = document.querySelector('.dock');
+        if (dock) {
+            dock.addEventListener('click', (e) => {
+                const item = e.target.closest && e.target.closest('.dock-item');
+                if (item && dock.contains(item)) this.openApp(item.dataset.app);
+            });
+        }
+
+        // Keep windows on screen when the viewport changes (one update per frame)
+        let resizeFrame = 0;
+        window.addEventListener('resize', () => {
+            if (resizeFrame) return;
+            resizeFrame = requestAnimationFrame(() => {
+                resizeFrame = 0;
+                this.fitWindowsToViewport();
+            });
         });
 
         // Meter reacts to link hover (throttled)
@@ -258,6 +277,8 @@ class MacOSInterface {
         windowElement.setAttribute('aria-labelledby', title.id);
 
         windowElement.querySelector('.window-content').appendChild(contentTemplate.content.cloneNode(true));
+        // Welcome has no dock item to restore it from, so it can't be minimized
+        if (appName === 'welcome') windowElement.querySelector('.window-minimize').hidden = true;
         return windowElement;
     }
 
@@ -273,20 +294,59 @@ class MacOSInterface {
         return titles[appName] || appName;
     }
 
+    // Fit a rect (px numbers) inside the desktop: below the menu bar, above the dock.
+    // Size shrinks to the viewport first, then the origin moves so the whole window is visible.
+    clampRect({ left, top, width, height }) {
+        const maxW = window.innerWidth - 32;
+        const maxH = window.innerHeight - MENU_H - DOCK_SPACE - 16;
+        const w = Math.min(width || 820, maxW);
+        const h = Math.min(height || 600, maxH);
+        const l = Math.max(0, Math.min(left || 0, window.innerWidth - w));
+        const t = Math.max(MENU_H, Math.min(top || 0, window.innerHeight - DOCK_SPACE - h));
+        return { left: l, top: t, width: w, height: h };
+    }
+
+    // Reads and writes the inline px styles, which stay the source of truth for window geometry
+    clampWindow(windowElement) {
+        const s = windowElement.style;
+        const r = this.clampRect({
+            left: parseFloat(s.left), top: parseFloat(s.top),
+            width: parseFloat(s.width), height: parseFloat(s.height)
+        });
+        s.left = `${r.left}px`;
+        s.top = `${r.top}px`;
+        s.width = `${r.width}px`;
+        s.height = `${r.height}px`;
+    }
+
+    // The desktop between the menu bar and the dock
+    maximizedRect() {
+        const top = MENU_H + 8;
+        return {
+            left: '8px',
+            top: `${top}px`,
+            width: `${window.innerWidth - 16}px`,
+            height: `${window.innerHeight - top - DOCK_SPACE}px`
+        };
+    }
+
+    fitWindowsToViewport() {
+        if (this.mobile.matches) return; // sheets are sized by CSS
+        this.windows.forEach(el => {
+            if (el.classList.contains('maximized')) Object.assign(el.style, this.maximizedRect());
+            else this.clampWindow(el);
+        });
+    }
+
     // Cascade new windows and keep them inside the viewport (above the dock)
     positionWindow(windowElement) {
-        const menuH = 32;
-        const dockSpace = 88;
-        const maxW = window.innerWidth - 32;
-        const maxH = window.innerHeight - menuH - dockSpace - 16;
-        const w = Math.min(parseInt(windowElement.style.width, 10) || 820, maxW);
-        const h = Math.min(parseInt(windowElement.style.height, 10) || 600, maxH);
-        windowElement.style.width = `${w}px`;
-        windowElement.style.height = `${h}px`;
+        this.clampWindow(windowElement);
+        const w = parseFloat(windowElement.style.width);
+        const h = parseFloat(windowElement.style.height);
 
         const offset = Math.min(this.windows.size * 28, 168);
         const left = Math.min(120 + offset, Math.max(16, window.innerWidth - w - 16));
-        const top = Math.min(menuH + 24 + offset, Math.max(menuH + 8, window.innerHeight - dockSpace - h));
+        const top = Math.min(MENU_H + 24 + offset, Math.max(MENU_H + 8, window.innerHeight - DOCK_SPACE - h));
         windowElement.style.left = `${left}px`;
         windowElement.style.top = `${top}px`;
     }
@@ -677,15 +737,15 @@ class MacOSInterface {
             windowElement.dataset.originalTop = windowElement.style.top;
             windowElement.dataset.originalWidth = windowElement.style.width;
             windowElement.dataset.originalHeight = windowElement.style.height;
-            // Fill the desktop between the menu bar and the dock
-            target = { left: '8px', top: '40px', width: `${window.innerWidth - 16}px`, height: `${window.innerHeight - 40 - 88}px` };
+            target = this.maximizedRect();
         } else {
-            target = {
-                left: windowElement.dataset.originalLeft,
-                top: windowElement.dataset.originalTop,
-                width: windowElement.dataset.originalWidth,
-                height: windowElement.dataset.originalHeight
-            };
+            // The viewport may have changed while maximized: restore into the current desktop
+            const d = windowElement.dataset;
+            const r = this.clampRect({
+                left: parseFloat(d.originalLeft), top: parseFloat(d.originalTop),
+                width: parseFloat(d.originalWidth), height: parseFloat(d.originalHeight)
+            });
+            target = { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` };
         }
 
         windowElement.classList.toggle('maximized', !isMaximized);
@@ -729,12 +789,73 @@ class MacOSInterface {
     }
 
     setDockState(appName, running) {
+        if (appName === 'readme') this.setTransientDockItem(appName, running);
         const dockItem = document.querySelector(`.dock-item[data-app="${appName}"]`);
-        if (dockItem) dockItem.classList.toggle('active', running);
+        if (!dockItem) return;
+        dockItem.classList.toggle('active', running);
+        // The running dot is visual only; say it to assistive tech too
+        const label = dockItem.querySelector('.dock-label');
+        if (running && label) dockItem.setAttribute('aria-label', `${label.textContent}, open`);
+        else dockItem.removeAttribute('aria-label');
     }
 
+    // README has no fixed dock item: one exists (after a divider) only while its window is open,
+    // so a minimized README can always be restored. Static markup only; clicks are delegated on .dock.
+    setTransientDockItem(appName, present) {
+        const dock = document.querySelector('.dock');
+        if (!dock) return;
+        const existing = dock.querySelector(`.dock-item--transient[data-app="${appName}"]`);
+        if (!present) {
+            if (existing) existing.remove();
+            if (!dock.querySelector('.dock-item--transient')) {
+                const divider = dock.querySelector('.dock-divider');
+                if (divider) divider.remove();
+            }
+            return;
+        }
+        if (existing) return;
+
+        if (!dock.querySelector('.dock-divider')) {
+            const divider = document.createElement('div');
+            divider.className = 'dock-divider';
+            divider.setAttribute('aria-hidden', 'true');
+            dock.append(divider);
+        }
+
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'dock-item dock-item--transient';
+        item.dataset.app = appName;
+
+        // Document icon, same shape as the resume link icon
+        const svg = document.createElementNS(SVG_NS, 'svg');
+        svg.setAttribute('aria-hidden', 'true');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('fill', 'none');
+        svg.setAttribute('stroke', 'currentColor');
+        svg.setAttribute('stroke-width', '1.5');
+        const page = document.createElementNS(SVG_NS, 'path');
+        page.setAttribute('d', 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z');
+        const fold = document.createElementNS(SVG_NS, 'polyline');
+        fold.setAttribute('points', '14 2 14 8 20 8');
+        const lines = document.createElementNS(SVG_NS, 'path');
+        lines.setAttribute('d', 'M8 13h8M8 17h5');
+        svg.append(page, fold, lines);
+
+        const label = document.createElement('span');
+        label.className = 'dock-label';
+        label.textContent = 'README';
+
+        item.append(svg, label);
+        dock.append(item);
+    }
+
+    // Falls back to the window that is now active, then the first dock item, so focus never
+    // drops to <body> when the closed app had no dock item (Welcome) or lost it (README)
     focusDockItem(appName) {
-        const dockItem = document.querySelector(`.dock-item[data-app="${appName}"]`);
+        const dockItem = document.querySelector(`.dock-item[data-app="${appName}"]`)
+            || (this.activeWindow && this.windows.get(this.activeWindow))
+            || document.querySelector('.dock-item');
         if (dockItem) dockItem.focus({ preventScroll: true });
     }
 }
