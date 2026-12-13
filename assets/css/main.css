@@ -670,6 +670,7 @@ code, kbd, pre {
     font-size: var(--fs-16);
     line-height: var(--leading);
     max-width: 720px;
+    margin-inline: auto; /* centred in wide or maximized windows */
 }
 
 .md-file-header {
@@ -969,7 +970,8 @@ a.contact-list-value:hover { color: var(--accent); text-decoration: underline; }
 
 /* ===== Work window =====
    A rack of rows divided by hairlines, not a card grid. */
-.work { padding: 28px 32px 40px; }
+/* 820px = the Work window's default width, so the default size is unchanged; wider windows centre the rack */
+.work { max-width: 820px; margin-inline: auto; padding: 28px 32px 40px; }
 
 .work-header {
     padding-bottom: 20px;
@@ -1049,6 +1051,10 @@ a.contact-list-value:hover { color: var(--accent); text-decoration: underline; }
     display: flex;
     flex-direction: column;
     min-height: 100%;
+    /* Centre the reading column in wide or maximized windows. 75ch resolves at this element's 16px,
+       matching .readme-body's measure, plus the side padding (border-box) */
+    max-width: calc(75ch + 64px);
+    margin-inline: auto;
     padding: 28px 32px 32px;
     color: var(--ink);
     font-size: var(--fs-16);
