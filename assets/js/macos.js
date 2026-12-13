@@ -113,12 +113,23 @@ class MacOSInterface {
     }
 
     init() {
-        // The clock shows minutes: tick on each minute boundary instead of every second
-        this.updateTime();
-        setTimeout(() => {
+        // history.state survives a reload, so a { nz: 1 } here was pushed by the previous page
+        // load. Clear it before anything opens: pushSentinel would otherwise never push, and
+        // dropSentinelIfIdle's back() would leave this document instead of firing popstate.
+        try {
+            if (history.state && history.state.nz) history.replaceState(null, '', window.location.href);
+        } catch { /* history unavailable */ }
+
+        // The clock shows minutes. Re-aim at the next minute boundary on every tick, so sleep or
+        // background throttling can't leave the phase (and the minute shown) behind
+        const tick = () => {
             this.updateTime();
-            setInterval(() => this.updateTime(), 60000);
-        }, 60000 - (Date.now() % 60000) + 50);
+            setTimeout(tick, 60000 - (Date.now() % 60000) + 50);
+        };
+        tick();
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) this.updateTime();
+        });
         this.setupEventListeners();
         this.meterRest = 3;
         this.meterLevel = this.meterRest;
