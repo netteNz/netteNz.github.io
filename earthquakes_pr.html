@@ -9,13 +9,31 @@
     <title>Earthquake Visualization — nettenzOS</title>
 
     <!-- Google Analytics -->
+    <link rel="dns-prefetch" href="https://www.google-analytics.com">
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-0L5LLER0MH"></script>
     <script>
         window.dataLayer = window.dataLayer || [];
         function gtag() { dataLayer.push(arguments); }
-        gtag('js', new Date());
-        gtag('config', 'G-0L5LLER0MH');
+        (function () {
+            // Gate GA4 config/beacons to production unless ?ga_debug=1 is present on non-prod.
+            var isProd = location.hostname.toLowerCase() === 'nettenz.github.io';
+            var isDebug = new URLSearchParams(location.search).get('ga_debug') === '1';
+            var enabled = isProd || isDebug;
+            window.__GA_CONFIG__ = {
+                measurementId: 'G-0L5LLER0MH',
+                isProd: isProd,
+                isDebug: isDebug,
+                enabled: enabled
+            };
+            if (!enabled) return;
+            gtag('js', new Date());
+            var cfg = {};
+            if (isDebug) cfg.debug_mode = true;
+            if (!isProd) cfg.traffic_type = 'internal';
+            gtag('config', 'G-0L5LLER0MH', cfg);
+        })();
     </script>
+    <script src="assets/js/analytics.js?v=1" defer></script>
 
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -269,7 +287,7 @@
         </div>
 
         <div class="eq-menu-group eq-menu-nav">
-            <a href="index.html" class="nav-back-btn" aria-label="Home">
+            <a href="./" class="nav-back-btn" aria-label="Home">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <polyline points="15 18 9 12 15 6"/>
                 </svg>
@@ -368,6 +386,14 @@
             legend.hidden = false;
             setTimeout(() => { loading.hidden = true; }, 500);
         }
+
+        const mapStart = performance.now();
+        // { once: true } guards against duplicate timing beacons if map:loaded fires more than once.
+        document.addEventListener('map:loaded', () => {
+            window.Analytics?.track('map_loaded', {
+                map_load_ms: Math.round(performance.now() - mapStart)
+            });
+        }, { once: true });
 
         // map:loaded only means the iframe was inserted. Leaflet still loads inside it,
         // so wait until it has built the map. The iframe's load event also waits for

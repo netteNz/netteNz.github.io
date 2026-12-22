@@ -1,5 +1,5 @@
 // Window manager for the nettenzOS desktop: windows, dock, menu bar, level meter.
-// Load order (all `defer`): dompurify -> projects-data.js -> terminal-engine.js -> readme-viewer.js -> macos.js.
+// Load order (all `defer`): dompurify -> analytics.js -> projects-data.js -> terminal-engine.js -> readme-viewer.js -> macos.js.
 
 const MOBILE_QUERY = '(max-width: 768px)';
 
@@ -52,7 +52,7 @@ class MacOSInterface {
         this.activeWindow = null;
         this.terminalEngines = new Map();
         this.mobile = window.matchMedia(MOBILE_QUERY);
-        this.readmeSlug = null;   // slug shown in the README window, for ?readme=<slug>
+        this.readmeSlug = null;   // slug shown in the README window, for ?readme=<slug> and analytics
         this.ignorePop = false;   // set while our own history.back() is in flight
 
         this.detectRenderingMode();
@@ -148,7 +148,7 @@ class MacOSInterface {
         // Skip on deep links, reduced motion / software rendering, or after the first view this session
         if (!splash || hasDeepLink || seen || !this.motionOK()) {
             if (splash) splash.remove();
-            if (!hasDeepLink) this.openApp('welcome', { auto: true });
+            if (!hasDeepLink) this.openApp('welcome', { auto: true, trigger: 'auto' });
             return;
         }
 
@@ -159,7 +159,7 @@ class MacOSInterface {
             splash.classList.add('splash-exit');
             setTimeout(() => {
                 splash.remove();
-                this.openApp('welcome', { auto: true });
+                this.openApp('welcome', { auto: true, trigger: 'auto' });
             }, 300);
         }, 1100);
     }
@@ -228,14 +228,15 @@ class MacOSInterface {
     setupEventListeners() {
         // Menu bar and desktop icons are <button data-app> with direct listeners
         document.querySelectorAll('.menu-item, .desktop-icon').forEach(item => {
-            item.addEventListener('click', () => this.openApp(item.dataset.app));
+            const trigger = item.classList.contains('desktop-icon') ? 'desktop' : 'menu';
+            item.addEventListener('click', () => this.openApp(item.dataset.app, { trigger }));
         });
         // Dock clicks are delegated, so transient items (README) need no listener of their own
         const dock = document.querySelector('.dock');
         if (dock) {
             dock.addEventListener('click', (e) => {
                 const item = e.target.closest && e.target.closest('.dock-item');
-                if (item && dock.contains(item)) this.openApp(item.dataset.app);
+                if (item && dock.contains(item)) this.openApp(item.dataset.app, { trigger: 'dock' });
             });
         }
 
@@ -271,8 +272,9 @@ class MacOSInterface {
         });
     }
 
-    // auto: opened without a user gesture (Welcome at load, deep links), so it never pushes history
-    openApp(appName, { auto = false } = {}) {
+    // auto: opened without a user gesture (Welcome at load, deep links), so it never pushes history.
+    // trigger: analytics origin ('auto' suppresses app_open for boot Welcome and README windows).
+    openApp(appName, { auto = false, trigger = 'unknown' } = {}) {
         if (appName === 'work') appName = 'projects';
         if (!this.templates[appName]) return;
         this.bumpMeter(6);
@@ -280,10 +282,15 @@ class MacOSInterface {
         // Already open: restore if minimized, then just focus it
         if (this.windows.has(appName)) {
             const existing = this.windows.get(appName);
+            const wasMinimized = existing.classList.contains('minimized');
             this.cancelClose(existing);
-            if (existing.classList.contains('minimized')) this.restoreWindow(appName);
+            if (wasMinimized) this.restoreWindow(appName);
             if (!auto) this.pushSentinel();
             this.focusWindow(appName);
+            // Emit app_open on restore from minimized, never on plain re-focus of a visible window
+            if (wasMinimized && trigger !== 'auto') {
+                window.Analytics?.track('app_open', { app_name: appName, open_trigger: trigger });
+            }
             return;
         }
 
@@ -312,6 +319,9 @@ class MacOSInterface {
         if (!auto) this.pushSentinel();
         this.focusWindow(appName);
         this.setDockState(appName, true);
+        if (trigger !== 'auto') {
+            window.Analytics?.track('app_open', { app_name: appName, open_trigger: trigger });
+        }
     }
 
     createWindow(appName) {
@@ -559,12 +569,23 @@ class MacOSInterface {
             if (text !== undefined) node.textContent = text;
             return node;
         };
-        const link = (label, url, projectName) => {
+        const trackProjectLink = (a, slug, isLive) => {
+            a.addEventListener('click', () => {
+                window.Analytics?.track('select_content', {
+                    content_type: isLive ? 'project_demo' : 'project_source',
+                    item_id: slug,
+                    project_slug: slug,
+                    source_surface: 'work_window'
+                });
+            });
+        };
+        const link = (label, url, project, isLive) => {
             const a = el('a', 'work-link', label);
             a.href = url;
             a.target = '_blank';
             a.rel = 'noopener noreferrer';
-            a.setAttribute('aria-label', `${label}: ${projectName}`);
+            a.setAttribute('aria-label', `${label}: ${project.name}`);
+            trackProjectLink(a, project.slug, isLive);
             return a;
         };
 
@@ -583,6 +604,7 @@ class MacOSInterface {
                 a.target = '_blank';
                 a.rel = 'noopener noreferrer';
                 a.setAttribute('aria-label', `${project.name}: open ${live ? 'live demo' : 'source on GitHub'}`);
+                trackProjectLink(a, project.slug, Boolean(live));
                 heading.append(a);
             } else {
                 heading.textContent = project.name;
@@ -597,12 +619,12 @@ class MacOSInterface {
             }
 
             const links = el('div', 'work-links');
-            if (live) links.append(link('Live demo', live, project.name));
-            if (repo) links.append(link('Source', repo, project.name));
+            if (live) links.append(link('Live demo', live, project, true));
+            if (repo) links.append(link('Source', repo, project, false));
             const readme = el('button', 'work-link work-link--action', 'README');
             readme.type = 'button';
             readme.setAttribute('aria-label', `Read the ${project.name} README`);
-            readme.addEventListener('click', () => this.openReadme(project.slug));
+            readme.addEventListener('click', () => this.openReadme(project.slug, { sourceSurface: 'work_window' }));
             links.append(readme);
 
             row.append(main, links);
@@ -625,17 +647,40 @@ class MacOSInterface {
                 .find(Boolean);
             if (target) target.scrollIntoView({ behavior: this.motionOK() ? 'smooth' : 'auto', block: 'start' });
         });
+
+        // Attach once on the reused README window element so opening different READMEs never stacks listeners
+        const gh = windowElement.querySelector('.readme-github');
+        if (gh) {
+            gh.addEventListener('click', () => {
+                if (this.readmeSlug) {
+                    window.Analytics?.track('select_content', {
+                        content_type: 'project_source',
+                        item_id: this.readmeSlug,
+                        project_slug: this.readmeSlug,
+                        source_surface: 'readme_footer'
+                    });
+                }
+            });
+        }
     }
 
-    openReadme(slug, { auto = false } = {}) {
+    openReadme(slug, { auto = false, sourceSurface = 'work_window' } = {}) {
         const projects = Array.isArray(window.PROJECTS) ? window.PROJECTS : [];
         const project = projects.find(p => p.slug === slug);
         if (!project) return;
 
         this.readmeSlug = project.slug; // before openApp, so its syncUrl already writes ?readme=<slug>
-        this.openApp('readme', { auto });
+        // README opens are reported as select_content below, so pass trigger: 'auto' to avoid a duplicate app_open
+        this.openApp('readme', { auto, trigger: 'auto' });
         const win = this.windows.get('readme');
         if (!win) return;
+
+        window.Analytics?.track('select_content', {
+            content_type: 'project_readme',
+            item_id: project.slug,
+            project_slug: project.slug,
+            source_surface: sourceSurface
+        });
 
         const token = (this.readmeToken = (this.readmeToken || 0) + 1);
         const status = win.querySelector('.readme-status');
@@ -671,6 +716,10 @@ class MacOSInterface {
                 return;
             }
 
+            window.Analytics?.track('readme_load_error', {
+                project_slug: project.slug,
+                error_reason: res.reason || 'error'
+            });
             status.textContent = README_FAILURES[res.reason] || README_FAILURES.default;
             const summary = document.createElement('p');
             summary.className = 'readme-summary';
@@ -697,7 +746,7 @@ class MacOSInterface {
                 if (target) {
                     // keepSentinel: openApp right after decides about history itself
                     this.closeWindow('welcome', { keepSentinel: true });
-                    this.openApp(target);
+                    this.openApp(target, { trigger: 'welcome_cta' });
                 }
             });
         });
@@ -882,8 +931,8 @@ class MacOSInterface {
         const params = new URLSearchParams(window.location.search);
         const readme = params.get('readme');
         const open = params.get('open');
-        if (readme) this.openReadme(readme, { auto: true });
-        else if (open && open !== 'readme') this.openApp(open, { auto: true });
+        if (readme) this.openReadme(readme, { auto: true, sourceSurface: 'deep_link' });
+        else if (open && open !== 'readme') this.openApp(open, { auto: true, trigger: 'deep_link' });
         this.syncUrl(); // an unknown slug or app falls back to the bare path
     }
 

@@ -37,18 +37,33 @@
 
 
     <!-- Google tag (gtag.js) -->
+    <link rel="dns-prefetch" href="https://www.google-analytics.com">
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-0L5LLER0MH"></script>
     <script>
         window.dataLayer = window.dataLayer || [];
         function gtag() { dataLayer.push(arguments); }
-        gtag('js', new Date());
-
-        gtag('config', 'G-0L5LLER0MH');
+        (function () {
+            // Gate GA4 config/beacons to production unless ?ga_debug=1 is present on non-prod.
+            var isProd = location.hostname.toLowerCase() === 'nettenz.github.io';
+            var isDebug = new URLSearchParams(location.search).get('ga_debug') === '1';
+            var enabled = isProd || isDebug;
+            window.__GA_CONFIG__ = {
+                measurementId: 'G-0L5LLER0MH',
+                isProd: isProd,
+                isDebug: isDebug,
+                enabled: enabled
+            };
+            if (!enabled) return;
+            gtag('js', new Date());
+            var cfg = {};
+            if (isDebug) cfg.debug_mode = true;
+            if (!isProd) cfg.traffic_type = 'internal';
+            gtag('config', 'G-0L5LLER0MH', cfg);
+        })();
     </script>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="dns-prefetch" href="https://www.googletagmanager.com">
     <link rel="stylesheet"
         href="https://fonts.googleapis.com/css2?family=Recursive:wght,CASL,MONO@300..800,0..1,0..1&display=swap">
     <link rel="stylesheet" href="assets/css/main.css?v=6">
@@ -60,13 +75,14 @@
         </style>
     </noscript>
 
-    <!-- Load order matters (defer keeps it): DOMPurify, data, terminal, README viewer, window manager -->
+    <!-- Load order matters (defer keeps it): DOMPurify, analytics, data, terminal, README viewer, window manager -->
     <!-- DOMPurify sanitizes third-party README HTML before readme-viewer.js inserts it -->
     <script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.0/dist/purify.min.js" integrity="sha384-DOUwTXbuiiQxlONuue5N42674XXDfjIJ/LTPtJMZ2ZV1Ir4NRQ3OnM/yM505YQAc" crossorigin="anonymous" defer></script>
+    <script src="assets/js/analytics.js?v=1" defer></script>
     <script src="assets/js/projects-data.js?v=4" defer></script>
-    <script src="assets/js/terminal-engine.js?v=6" defer></script>
+    <script src="assets/js/terminal-engine.js?v=7" defer></script>
     <script src="assets/js/readme-viewer.js?v=1" defer></script>
-    <script src="assets/js/macos.js?v=7" defer></script>
+    <script src="assets/js/macos.js?v=8" defer></script>
 
     <script type="application/ld+json">
     {
@@ -335,7 +351,7 @@
                 <h2 class="md-heading"><span class="md-hash" aria-hidden="true">##</span> Links</h2>
                 <ul class="md-list md-links">
                     <li>
-                        <a href="assets/documents/elr_2025_resume.pdf" download class="md-link">
+                        <a href="assets/documents/elr_2025_resume.pdf" download class="md-link" data-track="download_resume" data-surface="about">
                             <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
                                 <polyline points="14 2 14 8 20 8" />
@@ -344,13 +360,13 @@
                         </a>
                     </li>
                     <li>
-                        <a href="https://github.com/netteNz" target="_blank" rel="noopener noreferrer" class="md-link">
+                        <a href="https://github.com/netteNz" target="_blank" rel="noopener noreferrer" class="md-link" data-track="contact_click" data-channel="github" data-surface="about">
                             <img src="assets/icons/github.svg" width="14" height="14" alt="" class="icon-invert">
                             github.com/netteNz
                         </a>
                     </li>
                     <li>
-                        <a href="https://www.linkedin.com/in/lugo-emanuel/" target="_blank" rel="noopener noreferrer" class="md-link">
+                        <a href="https://www.linkedin.com/in/lugo-emanuel/" target="_blank" rel="noopener noreferrer" class="md-link" data-track="contact_click" data-channel="linkedin" data-surface="about">
                             <img src="assets/icons/linkedin.svg" width="14" height="14" alt="" class="icon-invert">
                             linkedin.com/in/lugo-emanuel
                         </a>
@@ -377,7 +393,7 @@
                     </div>
                     <div class="contact-list-body">
                         <span class="contact-list-label">LinkedIn</span>
-                        <a href="https://www.linkedin.com/in/lugo-emanuel/" target="_blank" rel="noopener noreferrer" class="contact-list-value">linkedin.com/in/lugo-emanuel</a>
+                        <a href="https://www.linkedin.com/in/lugo-emanuel/" target="_blank" rel="noopener noreferrer" class="contact-list-value" data-track="contact_click" data-channel="linkedin" data-surface="contact">linkedin.com/in/lugo-emanuel</a>
                     </div>
                 </li>
                 <li class="contact-list-row">
@@ -386,14 +402,14 @@
                     </div>
                     <div class="contact-list-body">
                         <span class="contact-list-label">GitHub</span>
-                        <a href="https://github.com/netteNz" target="_blank" rel="noopener noreferrer" class="contact-list-value">github.com/netteNz</a>
+                        <a href="https://github.com/netteNz" target="_blank" rel="noopener noreferrer" class="contact-list-value" data-track="contact_click" data-channel="github" data-surface="contact">github.com/netteNz</a>
                     </div>
                 </li>
             </ul>
 
             <div class="contact-actions">
-                <a href="assets/documents/elr_2025_resume.pdf" download class="btn btn-primary">Download resume</a>
-                <a href="https://www.linkedin.com/in/lugo-emanuel/" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">Message on LinkedIn</a>
+                <a href="assets/documents/elr_2025_resume.pdf" download class="btn btn-primary" data-track="download_resume" data-surface="contact">Download resume</a>
+                <a href="https://www.linkedin.com/in/lugo-emanuel/" target="_blank" rel="noopener noreferrer" class="btn btn-secondary" data-track="contact_click" data-channel="linkedin" data-surface="contact">Message on LinkedIn</a>
             </div>
         </div>
     </template>
@@ -428,7 +444,7 @@
             <p class="welcome-lede">I'm an AI software development engineer building agentic systems. Outside work I build hardware, trading tools and audio software. Browse the projects in Work, or explore them from the terminal.</p>
             <div class="welcome-actions">
                 <button type="button" class="btn btn-primary" data-open="projects">See my work</button>
-                <a href="assets/documents/elr_2025_resume.pdf" download class="btn btn-secondary">Download resume</a>
+                <a href="assets/documents/elr_2025_resume.pdf" download class="btn btn-secondary" data-track="download_resume" data-surface="welcome">Download resume</a>
                 <button type="button" class="btn btn-secondary" data-open="terminal">Open terminal</button>
             </div>
         </div>
