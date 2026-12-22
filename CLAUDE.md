@@ -6,7 +6,7 @@
 **Design:** dark minimal shell (GitHub Dark neutrals, mauve used sparingly) + a vibrant Catppuccin Mocha terminal. The segmented level meter is the signature element
 
 > PyScript, Prism, ScrollTrigger and the Tailwind CDN were removed from `index.html`.
-> `earthquakes_pr.html` still loads Tailwind + PyScript because it actually uses them.
+> `earthquakes_pr.html` still loads PyScript because it actually uses it.
 
 ---
 
@@ -15,7 +15,7 @@
 | File | Role |
 |---|---|
 | `index.html` | Desktop shell: splash, `<noscript>` fallback, menu bar, desktop, dock (`<nav aria-label="Apps">`), `<template>`s for the window frame and each app |
-| `earthquakes_pr.html` | Standalone Folium map via PyScript (`projects/earthquake-map/main.py`, `pyscript.toml`). Shares `main.css` tokens |
+| `earthquakes_pr.html` | Standalone Folium map via PyScript (`projects/earthquake-map/main.py`, `pyscript.toml`). Shares `main.css` tokens. `main.py` fires exactly one of `map:loaded` / `map:error` on `document`; the page shows a reload panel on `map:error` or after 60s |
 | `assets/js/projects-data.js` | **Single source of truth for project copy** (`window.PROJECTS`) |
 | `assets/js/readme-viewer.js` | `window.ReadmeViewer.load(project)`: fetches, sanitizes and URL-rewrites a project's GitHub README |
 | `assets/js/terminal-engine.js` | Shell emulator. Builds `~/projects/<slug>/README.md` from `PROJECTS` |
@@ -126,5 +126,4 @@ python3 -m http.server 8000   # http://localhost:8000
 
 ## TODO
 
-- `earthquakes_pr.html`: the CARTO dark tiles now need an API key, and `get_circle_color` in `main.py` has a 4.0–4.5 gap (rendered red) that doesn't match the legend.
 - `README.md` is out of date.
