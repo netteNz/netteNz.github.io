@@ -56,8 +56,11 @@
             if (!enabled) return;
             gtag('js', new Date());
             var cfg = {};
-            if (isDebug) cfg.debug_mode = true;
-            if (!isProd) cfg.traffic_type = 'internal';
+            // Debug sessions are ours on any host, so keep them out of real traffic
+            if (isDebug) {
+                cfg.debug_mode = true;
+                cfg.traffic_type = 'internal';
+            }
             gtag('config', 'G-0L5LLER0MH', cfg);
         })();
     </script>

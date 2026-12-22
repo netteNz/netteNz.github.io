@@ -287,8 +287,9 @@ class MacOSInterface {
             if (wasMinimized) this.restoreWindow(appName);
             if (!auto) this.pushSentinel();
             this.focusWindow(appName);
-            // Emit app_open on restore from minimized, never on plain re-focus of a visible window
-            if (wasMinimized && trigger !== 'auto') {
+            // Emit app_open on restore from minimized, never on plain re-focus of a visible window.
+            // README is excluded by name: its dock item restores it with trigger 'dock'.
+            if (wasMinimized && trigger !== 'auto' && appName !== 'readme') {
                 window.Analytics?.track('app_open', { app_name: appName, open_trigger: trigger });
             }
             return;

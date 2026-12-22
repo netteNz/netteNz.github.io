@@ -28,8 +28,11 @@
             if (!enabled) return;
             gtag('js', new Date());
             var cfg = {};
-            if (isDebug) cfg.debug_mode = true;
-            if (!isProd) cfg.traffic_type = 'internal';
+            // Debug sessions are ours on any host, so keep them out of real traffic
+            if (isDebug) {
+                cfg.debug_mode = true;
+                cfg.traffic_type = 'internal';
+            }
             gtag('config', 'G-0L5LLER0MH', cfg);
         })();
     </script>
@@ -371,29 +374,31 @@
         const errorPanel = document.getElementById('map-error');
         const legend = document.querySelector('.eq-legend');
 
-        function showError() {
+        // At most one map_load_error, and none after success. A late success after a timeout still reports map_loaded.
+        let mapOutcomeSent = false;
+
+        function showError(reason) {
+            if (!mapOutcomeSent) {
+                mapOutcomeSent = true;
+                window.Analytics?.track('map_load_error', { error_reason: reason });
+            }
             loading.hidden = true;
             legend.hidden = true;
             errorPanel.hidden = false;
         }
 
         // PyScript fires no event if Pyodide or a package fails to download
-        const loadTimeout = setTimeout(showError, 60000);
+        const loadTimeout = setTimeout(() => showError('timeout'), 60000);
 
         function showMap() {
             clearTimeout(loadTimeout);
+            mapOutcomeSent = true;
+            // performance.now() counts from navigation start, so this includes the Pyodide download
+            window.Analytics?.track('map_loaded', { map_load_ms: Math.round(performance.now()) });
             errorPanel.hidden = true; // a slow load can arrive after the timeout
             legend.hidden = false;
             setTimeout(() => { loading.hidden = true; }, 500);
         }
-
-        const mapStart = performance.now();
-        // { once: true } guards against duplicate timing beacons if map:loaded fires more than once.
-        document.addEventListener('map:loaded', () => {
-            window.Analytics?.track('map_loaded', {
-                map_load_ms: Math.round(performance.now() - mapStart)
-            });
-        }, { once: true });
 
         // map:loaded only means the iframe was inserted. Leaflet still loads inside it,
         // so wait until it has built the map. The iframe's load event also waits for
@@ -408,17 +413,18 @@
                 }
             }, 100);
 
+            // once: following a link inside the map fires load again and must not show the error panel
             frame.addEventListener('load', () => {
                 if (mapStarted()) return; // the poll handles it
                 clearInterval(poll);
                 clearTimeout(loadTimeout);
-                showError();
-            });
+                showError('leaflet');
+            }, { once: true });
         });
 
         document.addEventListener('map:error', () => {
             clearTimeout(loadTimeout);
-            showError();
+            showError('python');
         });
 
         document.getElementById('map-reload').addEventListener('click', () => location.reload());
