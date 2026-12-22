@@ -1,1 +1,1 @@
-packages = ["folium", "pandas"]
+packages = ["folium==0.20.0", "branca==0.8.2", "pandas"]

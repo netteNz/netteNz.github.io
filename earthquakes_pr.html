@@ -17,14 +17,13 @@
         gtag('config', 'G-0L5LLER0MH');
     </script>
 
-    <!-- Fonts & Tailwind -->
+    <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Recursive:wght,CASL,MONO@300..800,0..1,0..1&display=swap">
-    <script src="https://cdn.tailwindcss.com"></script>
 
     <!-- Shared design tokens (palette, type, motion) -->
-    <link rel="stylesheet" href="./assets/css/main.css?v=4">
+    <link rel="stylesheet" href="./assets/css/main.css?v=6">
 
     <!-- PyScript -->
     <link rel="stylesheet" href="https://pyscript.net/releases/2025.3.1/core.css">
@@ -41,7 +40,37 @@
         }
 
         /* This page's menu bar has three groups; keep them packed left with the clock pushed right */
-        .menu-bar { justify-content: flex-start; gap: 0; }
+        .menu-bar { justify-content: flex-start; gap: 0; padding: 0 16px; }
+
+        .eq-menu-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .eq-menu-title {
+            overflow: hidden;
+            white-space: nowrap;
+        }
+
+        .eq-menu-nav { margin-left: 16px; }
+        .eq-menu-status { margin-left: auto; }
+
+        .eq-truncate {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        /* Shown from 640px up */
+        .eq-wide { display: none; }
+
+        @media (min-width: 640px) {
+            .eq-wide { display: inline; }
+            .eq-menu-title,
+            .eq-menu-status { gap: 12px; }
+            .eq-menu-nav { margin-left: 24px; }
+        }
 
         /* Wallpaper sits behind everything */
         .page-wallpaper {
@@ -76,16 +105,13 @@
             flex: 1 1 auto !important;
         }
 
-        .leaflet-container {
-            width: 100% !important;
-            height: 100% !important;
-        }
-
         /* ─── Legend panel (dock / glass aesthetic) ─── */
+        /* Top right is the one corner the map leaves free: zoom is top left, scale
+           bottom left, and the attribution (several lines on phones) bottom right */
         .eq-legend {
             position: fixed;
-            bottom: 24px;
-            right: 24px;
+            top: calc(var(--menu-h) + 12px);
+            right: 12px;
             z-index: 9999;
         }
 
@@ -122,6 +148,13 @@
             font-variant-numeric: tabular-nums;
         }
 
+        .eq-legend-note {
+            margin-top: 10px;
+            font-size: var(--fs-12);
+            color: var(--ink-muted);
+            font-variant-numeric: tabular-nums;
+        }
+
         .eq-dot {
             width: 10px;
             height: 10px;
@@ -129,18 +162,19 @@
             flex-shrink: 0;
         }
 
-        /* Magnitude severity scale (Catppuccin green, yellow, peach, red). Reuses the
-           meter colours, which encode the same "safe to peak" idea; peach is page-local. */
-        .eq-dot-minor    { background: var(--meter-safe); }
-        .eq-dot-light    { background: var(--meter-mid); }
-        .eq-dot-moderate { background: #fab387; }
-        .eq-dot-strong   { background: var(--meter-peak); }
+        /* Magnitude scale, blue to red. Page-local; hexes match main.py */
+        .eq-dot-moderate { background: #4aa3ff; }
+        .eq-dot-strong   { background: #ffc83d; }
+        .eq-dot-major    { background: #ff4d5e; }
 
-        /* ─── Loading dialog ─── */
+        /* ─── Loading overlay ─── */
+        /* Limited to the map area so Home stays usable. Not a <dialog>: that would
+           take focus, and the first Tab afterwards would skip Home */
         #loading {
-            outline: none;
-            border: none;
-            background: transparent;
+            position: absolute;
+            inset: 0;
+            z-index: 1;
+            background: var(--console);
             display: flex;
             flex-direction: column;
             align-items: center;
@@ -149,7 +183,8 @@
             color: var(--ink);
         }
 
-        #loading::backdrop { background: rgba(16, 26, 44, 0.6); }
+        /* display: flex above would otherwise defeat the hidden attribute */
+        #loading[hidden] { display: none; }
 
         .spinner {
             width: 40px;
@@ -164,6 +199,37 @@
         .loading-text { font-size: var(--fs-16); color: var(--ink-muted); }
 
         @keyframes eq-spin { to { transform: rotate(360deg); } }
+
+        /* ─── Error panel ─── */
+        /* The live region stays rendered so revealing its child is announced */
+        .eq-error {
+            position: fixed;
+            inset: var(--menu-h) 0 0 0;
+            z-index: 10000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+            pointer-events: none;
+        }
+
+        .eq-error-panel {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 12px;
+            max-width: 320px;
+            padding: 24px;
+            text-align: center;
+            background: var(--panel-raised);
+            border: 1px solid var(--rule);
+            border-radius: var(--radius-window);
+            pointer-events: auto;
+        }
+
+        .eq-error-panel[hidden] { display: none; }
+
+        .eq-error-title { font-size: var(--fs-16); }
 
         /* Back nav pill inside menu bar */
         .nav-back-btn {
@@ -195,23 +261,23 @@
 
 <body>
     <!-- ─── macOS Menu Bar ─── -->
-    <div class="menu-bar fixed top-0 left-0 right-0 h-8 backdrop-blur-md z-50 flex items-center px-4">
-        <div class="flex items-center space-x-2 sm:space-x-3 truncate">
-            <span class="menu-brand hidden sm:inline">nettenzOS</span>
-            <span class="t-muted hidden sm:inline" aria-hidden="true">›</span>
-            <span class="nav-page-label truncate">earthquakes-pr</span>
+    <div class="menu-bar">
+        <div class="eq-menu-group eq-menu-title">
+            <span class="menu-brand eq-wide">nettenzOS</span>
+            <span class="t-muted eq-wide" aria-hidden="true">›</span>
+            <span class="nav-page-label eq-truncate">earthquakes-pr</span>
         </div>
 
-        <div class="flex items-center space-x-2 ml-4 sm:ml-6">
-            <a href="index.html" class="nav-back-btn">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <div class="eq-menu-group eq-menu-nav">
+            <a href="index.html" class="nav-back-btn" aria-label="Home">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <polyline points="15 18 9 12 15 6"/>
                 </svg>
-                <span class="hidden sm:inline">Home</span>
+                <span class="eq-wide">Home</span>
             </a>
         </div>
 
-        <div class="ml-auto flex items-center space-x-2 sm:space-x-3 text-white text-sm">
+        <div class="eq-menu-group eq-menu-status">
             <div class="level-meter" aria-hidden="true"><span class="is-lit"></span><span class="is-lit"></span><span class="is-lit"></span><span></span><span></span><span></span><span></span><span></span></div>
             <span id="current-time" class="menu-clock"></span>
         </div>
@@ -222,16 +288,23 @@
 
     <!-- ─── Map area ─── -->
     <div id="map-area">
-        <!-- Loading dialog -->
-        <dialog id="loading">
-            <div class="flex flex-col items-center justify-center p-8">
-                <div class="spinner"></div>
-                <div class="loading-text">Loading visualization...</div>
-            </div>
-        </dialog>
+        <!-- Loading overlay -->
+        <div id="loading" role="status">
+            <div class="spinner" aria-hidden="true"></div>
+            <div class="loading-text">Loading visualization...</div>
+        </div>
 
         <!-- Folium renders into this -->
         <div id="folium"></div>
+    </div>
+
+    <!-- ─── Load error (outside the overlay so it survives the overlay hiding) ─── -->
+    <div class="eq-error" role="alert">
+        <div class="eq-error-panel" id="map-error" hidden>
+            <p class="eq-error-title">The map couldn't load.</p>
+            <button type="button" class="btn btn-primary" id="map-reload">Reload map</button>
+            <a href="https://github.com/netteNz/earthquakes-pr" target="_blank" rel="noopener noreferrer">View the data on GitHub</a>
+        </div>
     </div>
 
     <!-- ─── Magnitude legend ─── -->
@@ -240,22 +313,20 @@
             <div class="eq-legend-title">Magnitude</div>
             <div class="eq-legend-items">
                 <div class="eq-legend-item">
-                    <span class="eq-dot eq-dot-minor"></span>
-                    <span>&lt; 3.0</span>
-                </div>
-                <div class="eq-legend-item">
-                    <span class="eq-dot eq-dot-light"></span>
-                    <span>3.0 – 3.9</span>
-                </div>
-                <div class="eq-legend-item">
                     <span class="eq-dot eq-dot-moderate"></span>
-                    <span>4.0 – 4.9</span>
+                    <span>4.5 – 4.9</span>
                 </div>
                 <div class="eq-legend-item">
                     <span class="eq-dot eq-dot-strong"></span>
-                    <span>5.0+</span>
+                    <span>5.0 – 5.9</span>
+                </div>
+                <div class="eq-legend-item">
+                    <span class="eq-dot eq-dot-major"></span>
+                    <span>6.0+</span>
                 </div>
             </div>
+            <!-- Static: main.py pins the CSV to a commit, so update both together -->
+            <div class="eq-legend-note">37 quakes, Nov 2019 to Feb 2020</div>
         </div>
     </div>
 
@@ -275,41 +346,56 @@
         updateTime();
         setInterval(updateTime, 1000);
 
-        // Loading dialog management
+        // Loading and error states. main.py fires exactly one of map:loaded / map:error.
+        // This script runs during parsing, before PyScript's module script, so
+        // no event can be missed.
         const loading = document.getElementById('loading');
+        const errorPanel = document.getElementById('map-error');
+        const legend = document.querySelector('.eq-legend');
 
-        document.addEventListener('DOMContentLoaded', () => {
-            loading.showModal();
-        });
-
-        document.addEventListener('map:loaded', () => {
-            setTimeout(() => { if (loading.open) loading.close(); }, 500);
-        });
-
-        // 20s hard timeout
-        setTimeout(() => { if (loading.open) loading.close(); }, 20000);
-
-        // Poll for Leaflet tiles
-        const checkMapInterval = setInterval(() => {
-            if (document.querySelector('.leaflet-container') &&
-                document.querySelector('.leaflet-tile-loaded')) {
-                if (loading.open) {
-                    loading.close();
-                    clearInterval(checkMapInterval);
-                }
-            }
-        }, 1000);
-
-        // MutationObserver fallback
-        const foliumEl = document.getElementById('folium');
-        if (foliumEl) {
-            const obs = new MutationObserver(() => {
-                if (document.querySelector('.leaflet-container')) {
-                    setTimeout(() => { if (loading.open) loading.close(); obs.disconnect(); }, 1000);
-                }
-            });
-            obs.observe(foliumEl, { childList: true, subtree: true });
+        function showError() {
+            loading.hidden = true;
+            legend.hidden = true;
+            errorPanel.hidden = false;
         }
+
+        // PyScript fires no event if Pyodide or a package fails to download
+        const loadTimeout = setTimeout(showError, 60000);
+
+        function showMap() {
+            clearTimeout(loadTimeout);
+            errorPanel.hidden = true; // a slow load can arrive after the timeout
+            legend.hidden = false;
+            setTimeout(() => { loading.hidden = true; }, 500);
+        }
+
+        // map:loaded only means the iframe was inserted. Leaflet still loads inside it,
+        // so wait until it has built the map. The iframe's load event also waits for
+        // tiles, so it is only used to detect that Leaflet never started.
+        document.addEventListener('map:loaded', () => {
+            const frame = document.querySelector('#folium iframe');
+            const mapStarted = () => frame.contentDocument?.querySelector('.leaflet-container');
+            const poll = setInterval(() => {
+                if (mapStarted()) {
+                    clearInterval(poll);
+                    showMap();
+                }
+            }, 100);
+
+            frame.addEventListener('load', () => {
+                if (mapStarted()) return; // the poll handles it
+                clearInterval(poll);
+                clearTimeout(loadTimeout);
+                showError();
+            });
+        });
+
+        document.addEventListener('map:error', () => {
+            clearTimeout(loadTimeout);
+            showError();
+        });
+
+        document.getElementById('map-reload').addEventListener('click', () => location.reload());
     </script>
 </body>
 
