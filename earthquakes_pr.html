@@ -325,7 +325,7 @@
                     <span>6.0+</span>
                 </div>
             </div>
-            <!-- Static: the CSV is a fixed snapshot -->
+            <!-- Static: main.py pins the CSV to a commit, so update both together -->
             <div class="eq-legend-note">37 quakes, Nov 2019 to Feb 2020</div>
         </div>
     </div>
@@ -362,11 +362,32 @@
         // PyScript fires no event if Pyodide or a package fails to download
         const loadTimeout = setTimeout(showError, 60000);
 
-        document.addEventListener('map:loaded', () => {
+        function showMap() {
             clearTimeout(loadTimeout);
             errorPanel.hidden = true; // a slow load can arrive after the timeout
             legend.hidden = false;
             setTimeout(() => { loading.hidden = true; }, 500);
+        }
+
+        // map:loaded only means the iframe was inserted. Leaflet still loads inside it,
+        // so wait until it has built the map. The iframe's load event also waits for
+        // tiles, so it is only used to detect that Leaflet never started.
+        document.addEventListener('map:loaded', () => {
+            const frame = document.querySelector('#folium iframe');
+            const mapStarted = () => frame.contentDocument?.querySelector('.leaflet-container');
+            const poll = setInterval(() => {
+                if (mapStarted()) {
+                    clearInterval(poll);
+                    showMap();
+                }
+            }, 100);
+
+            frame.addEventListener('load', () => {
+                if (mapStarted()) return; // the poll handles it
+                clearInterval(poll);
+                clearTimeout(loadTimeout);
+                showError();
+            });
         });
 
         document.addEventListener('map:error', () => {

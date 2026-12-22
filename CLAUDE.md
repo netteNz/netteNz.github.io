@@ -15,7 +15,7 @@
 | File | Role |
 |---|---|
 | `index.html` | Desktop shell: splash, `<noscript>` fallback, menu bar, desktop, dock (`<nav aria-label="Apps">`), `<template>`s for the window frame and each app |
-| `earthquakes_pr.html` | Standalone Folium map via PyScript (`projects/earthquake-map/main.py`, `pyscript.toml`). Shares `main.css` tokens. `main.py` fires exactly one of `map:loaded` / `map:error` on `document`; the page shows a reload panel on `map:error` or after 60s |
+| `earthquakes_pr.html` | Standalone Folium map via PyScript (`projects/earthquake-map/main.py`, `pyscript.toml`). Shares `main.css` tokens. `main.py` fires exactly one of `map:loaded` / `map:error` on `document`; after `map:loaded` the page waits for Leaflet to start inside the iframe, and it shows a reload panel on `map:error`, if Leaflet never starts, or after 60s. The CSV is pinned to a commit because the legend states its count and dates |
 | `assets/js/projects-data.js` | **Single source of truth for project copy** (`window.PROJECTS`) |
 | `assets/js/readme-viewer.js` | `window.ReadmeViewer.load(project)`: fetches, sanitizes and URL-rewrites a project's GitHub README |
 | `assets/js/terminal-engine.js` | Shell emulator. Builds `~/projects/<slug>/README.md` from `PROJECTS` |

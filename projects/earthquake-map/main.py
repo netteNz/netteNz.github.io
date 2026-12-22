@@ -2,7 +2,8 @@ import html
 from js import document, console
 
 
-# The page listens for exactly one of map:loaded / map:error per run
+# The page listens for exactly one of map:loaded / map:error per run. map:loaded
+# means the iframe is inserted; the page then waits for Leaflet to start inside it.
 def signal(name):
     event = document.createEvent('Event')
     event.initEvent(name, True, True)
@@ -15,7 +16,9 @@ try:
     import pandas as pd
     from pyodide.http import open_url
 
-    url = "https://raw.githubusercontent.com/netteNz/earthquakes-pr/refs/heads/master/query45.csv"
+    # Pinned to a commit: the legend in earthquakes_pr.html states this file's
+    # quake count and dates, so update both together
+    url = "https://raw.githubusercontent.com/netteNz/earthquakes-pr/511749f5bddb51c0033b44c07c3c7a61d606c62c/query45.csv"
 
     # Centred on the south coast cluster rather than the island, so 35 of the 37
     # quakes are in view at this zoom, phones included
@@ -46,6 +49,9 @@ try:
     pr.get_root().header.add_child(folium.Element("""
         <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Recursive:wght,CASL,MONO@300..800,0..1,0..1&display=swap">
         <style>
+            /* Stays dark before the map draws, or if Leaflet fails to load */
+            html, body { background: #0d1117 !important; }
+
             .leaflet-container {
                 background: #0d1117 !important;
                 font-family: 'Recursive', system-ui, -apple-system, 'Segoe UI', sans-serif !important;
