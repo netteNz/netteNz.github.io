@@ -122,7 +122,7 @@ class TerminalEngine {
             const node = this.currentPath.startsWith('~/projects/')
                 ? this.getProjectByName(this.currentPath.split('/').pop())
                 : null;
-            if (node && node.project) window.macOS?.openReadme?.(node.project.slug);
+            if (node && node.project) window.macOS?.openReadme?.(node.project.slug, { sourceSurface: 'terminal' });
         } else {
             this.executeCommand(`cat ${name}`, this.terminalContent);
         }
@@ -254,6 +254,19 @@ class TerminalEngine {
         Object.entries(PROJECT_ALIASES).forEach(([alias, slug]) => {
             if (this.getProjectByName(slug)) commands[alias] = () => this.openProject(slug);
         });
+
+        // Allowlist built-in commands and collapse shortcuts/unknowns so raw user input never leaves the browser
+        const builtIns = this.commandNames();
+        let commandName = 'unknown';
+        if (builtIns.includes(cmd)) {
+            commandName = cmd;
+        } else if (
+            this.getProjectByName(cmd)
+            || (Object.prototype.hasOwnProperty.call(PROJECT_ALIASES, cmd) && this.getProjectByName(PROJECT_ALIASES[cmd]))
+        ) {
+            commandName = 'project_shortcut';
+        }
+        window.Analytics?.track('terminal_command', { command_name: commandName });
 
         if (Object.prototype.hasOwnProperty.call(commands, cmd)) {
             return commands[cmd]();
@@ -420,7 +433,7 @@ Type the project name to open it in a new tab.</div>`;
                     return {
                         type: 'action',
                         message: `${file.content()}<div class="t-muted">Opening README\u2026</div>`,
-                        action: () => window.macOS?.openReadme?.(slug)
+                        action: () => window.macOS?.openReadme?.(slug, { sourceSurface: 'terminal' })
                     };
                 }
                 if (typeof file.content === 'function') return file.content();
@@ -598,7 +611,7 @@ Type the project name to open it in a new tab.</div>`;
     projectsCommand() {
         return {
             type: 'action',
-            action: () => window.macOS?.openApp('projects'),
+            action: () => window.macOS?.openApp('projects', { trigger: 'terminal' }),
             message: `<div class="t-muted">Opening the Work window...</div>`
         };
     }
@@ -608,6 +621,13 @@ Type the project name to open it in a new tab.</div>`;
         const url = node && node.project && this.safeUrl(node.project.live || node.project.repo);
 
         if (url) {
+            // Emit synchronously before window.open so Safari keeps the user gesture and allows the popup
+            window.Analytics?.track('select_content', {
+                content_type: this.safeUrl(node.project.live) ? 'project_demo' : 'project_source',
+                item_id: slug,
+                project_slug: slug,
+                source_surface: 'terminal'
+            });
             // Synchronous, so it stays inside the user gesture and popup blockers (Safari) allow it
             window.open(url, '_blank', 'noopener,noreferrer');
             return `<div class="t-muted">Opening ${this.escapeHtml(slug)}...</div>`;
